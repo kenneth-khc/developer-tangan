@@ -12,7 +12,6 @@
   --warn-soft: #fffbeb;
   --bad: #dc2626;
   --bad-soft: #fef2f2;
-  --home-pattern: url("logo/background%20pattern%20color.svg");
   --mono-pattern: url("logo/background%20pattern%20monochrome.svg");
   --radius: 6px;
   --font-stack-system: "Montserrat", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
@@ -28,6 +27,8 @@ body {
   font-size: 15px;
 }
 a { color: var(--accent); text-decoration: none; }
+/* the full-width backgrounds are 100vw wide, which includes the vertical scrollbar: no sideways scrolling for that */
+body { overflow-x: clip; }
 h1, h2, h3 { margin: 0 0 6px; line-height: 1.25; }
 h1 { font-size: 30px; letter-spacing: -0.02em; }
 h2 { font-size: 22px; }
@@ -51,7 +52,7 @@ p { margin: 0; }
 }
 .brand { display: flex; align-items: center; position: relative; color: var(--text); font-size: 16px; font-weight: 600; cursor: pointer; }
 .brand img { display: block; width: auto; height: 54px; max-width: 205px; object-fit: contain; pointer-events: none; }
-.theme-toggle { width: 34px; height: 34px; display: grid; place-items: center; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--text); cursor: pointer; flex: none; }
+.theme-toggle { width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--text); cursor: pointer; flex: none; }
 .theme-toggle:hover { background: var(--accent-soft); }
 .theme-icon { width: 17px; height: 17px; }
 .theme-icon-sun { display: none; }
@@ -66,22 +67,73 @@ p { margin: 0; }
 main { max-width: 1040px; margin: 0 auto; padding: 32px 20px 80px; }
 .hero { margin-bottom: 24px; }
 .hero p { max-width: 640px; }
+/* Landing page (ported from ui-preview/src/views/Home.tsx): the hero over a full-width field of stickers. The stickers
+   are laid out by renderStickerField() in app.js so the ones next to the logo can be nudged away from it. */
 .home-view { position: relative; isolation: isolate; overflow: visible; min-height: min(720px, calc(100vh - 82px)); display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); align-items: center; gap: 12px; }
-.home-view::before { content: ""; position: absolute; z-index: -1; top: -32px; left: 50%; width: 100vw; height: calc(100% + 32px); transform: translateX(-50%); background: var(--home-pattern) repeat; background-size: 320px 180px; opacity: .12; pointer-events: none; -webkit-mask-image: linear-gradient(to right, transparent, #000 12%, #000 88%, transparent); mask-image: linear-gradient(to right, transparent, #000 12%, #000 88%, transparent); }
+/* will-change: its own compositor layer, or Chrome can drop it from the page when the Explore map's WebGL canvas is on screen */
+.sticker-field { will-change: transform; position: absolute; z-index: -1; top: -32px; bottom: 0; left: 50%; width: 100vw; transform: translateX(-50%); overflow: hidden; opacity: .36; pointer-events: none; user-select: none; -webkit-mask-image: linear-gradient(to right, transparent, #000 12%, #000 88%, transparent); mask-image: linear-gradient(to right, transparent, #000 12%, #000 88%, transparent); }
+.sticker-field img { position: absolute; max-width: none; animation-name: sticker-pulse, sticker-fade; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+/* each sticker breathes: a slight swell, plus a slower fade on its own clock (durations and delays are set per sticker) */
+@keyframes sticker-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.09); } }
+@keyframes sticker-fade { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+.blur-fade { animation: blur-fade .4s ease-out both; animation-delay: var(--fade-delay, 0s); }
+@keyframes blur-fade { from { opacity: 0; transform: translateY(-6px); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
+.home-hero { max-width: 630px; padding: 32px 0; }
+.home-headline { position: relative; }
+/* a patch of page colour behind the title and subtitle, so the pattern never sits under the text */
+.home-headline-backdrop { position: absolute; inset: -32px -40px; border-radius: 48px; background: var(--bg); filter: blur(16px); }
+.home-hero h1 { position: relative; max-width: 570px; margin: 0 0 24px; color: #343434; font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; font-size: clamp(58px, 7.4vw, 88px); font-weight: 300; line-height: .94; letter-spacing: -.055em; white-space: nowrap; }
+.home-copy { position: relative; max-width: 565px; margin: 0; color: #373737; font-size: 14px; font-weight: 800; line-height: 1.12; letter-spacing: .015em; }
+.home-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 24px; margin-top: 24px; }
+.home-actions .btn.home-pill { display: inline-flex; align-items: center; justify-content: center; gap: 12px; min-height: 52px; padding: 10px 24px; border: 1.5px solid #454545; border-radius: 999px; background: var(--bg); color: #252525; box-shadow: 0 5px 0 #171717; font-size: 13px; font-weight: 700; white-space: nowrap; transition: transform .15s ease, box-shadow .15s ease; }
+.home-actions .btn.home-pill:hover { transform: translateY(2px); background: var(--bg); box-shadow: 0 3px 0 #171717; }
+.home-actions .btn.home-pill:focus-visible { outline: none; box-shadow: 0 5px 0 #171717, 0 0 0 3px rgba(102, 171, 207, .5); }
+.home-pill svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.home-brandmark { display: grid; align-items: center; justify-items: end; width: 100%; min-width: 0; translate: 0 -22px; }
+.home-logo-wrap { position: relative; width: 100%; max-width: 620px; scale: 1.2; }
+/* an oval of page colour behind the logo's artwork (x 200–633, y 77–420 of the SVG's 681 × 440), keeping the pattern off it */
+.home-logo-halo { position: absolute; top: 56%; left: 61%; width: 86%; height: 112%; transform: translate(-50%, -50%); background: radial-gradient(closest-side, var(--bg) 80%, transparent); }
+.home-logo-wrap img { position: relative; display: block; width: 100%; height: auto; }
+:root[data-theme="dark"] .sticker-field { opacity: .55; filter: saturate(.65); }
+:root[data-theme="dark"] .home-hero h1,
+:root[data-theme="dark"] .home-copy { color: #e6edf3; }
+:root[data-theme="dark"] .home-actions .btn.home-pill { border-color: #d6d6d6; background: #0d1117; color: #f0f0f0; box-shadow: 0 5px 0 #000; }
+:root[data-theme="dark"] .home-actions .btn.home-pill:hover { background: #0d1117; box-shadow: 0 3px 0 #000; }
+@media (max-width: 760px) {
+  .home-view { min-height: 0; grid-template-columns: 1fr; gap: 12px; padding-top: 32px; }
+  .home-hero { padding: 20px 0; }
+  .home-hero h1 { font-size: clamp(56px, 13vw, 84px); }
+  .home-brandmark { translate: none; }
+  .home-logo-wrap { width: min(58vw, 290px); }
+}
+@media (max-width: 640px) {
+  .home-view { gap: 4px; }
+  .home-copy { font-size: 12px; }
+  .home-actions { gap: 16px; }
+  .home-actions .btn.home-pill { min-height: 48px; padding: 10px 18px; font-size: 12px; }
+}
 .view:not(.home-view) { position: relative; isolation: isolate; }
 .view:not(.home-view)::before { content: ""; position: absolute; z-index: -1; top: -32px; left: 50%; width: 100vw; height: clamp(25vh, 30vh, 33vh); transform: translateX(-50%); background: var(--mono-pattern) repeat; background-size: 320px 180px; opacity: .10; pointer-events: none; -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 35%, transparent 100%); mask-image: linear-gradient(to bottom, #000 0%, #000 35%, transparent 100%); }
-#view-contribute:has(#authView:not(.hidden)) { min-height: calc(100vh - 82px); }
-#view-contribute:has(#authView:not(.hidden))::before { top: -32px; height: calc(100% + 32px); background-repeat: repeat; opacity: .10; -webkit-mask-image: none; mask-image: none; }
-.home-hero { position: relative; max-width: 630px; padding: 32px 0; }
-.home-hero h1 { max-width: 570px; margin: 0 0 22px; color: #343434; font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; font-size: clamp(58px, 7.4vw, 94px); font-weight: 300; line-height: .94; letter-spacing: -.055em; }
-.home-copy { max-width: 565px; color: #373737; font-size: 14px; font-weight: 800; line-height: 1.12; letter-spacing: .015em; text-transform: uppercase; }
-.home-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 24px; margin-top: 24px; }
-.home-actions .btn { display: inline-flex; align-items: center; justify-content: center; gap: 12px; }
-.home-pill { min-height: 52px; padding: 12px 24px; border: 1.5px solid #454545; border-radius: 999px; background: var(--bg); color: #252525; box-shadow: 0 5px 0 #171717; font-size: 13px; font-weight: 700; white-space: nowrap; transition: transform .15s ease, box-shadow .15s ease; }
-.home-pill:hover { transform: translateY(2px); background: var(--bg); box-shadow: 0 3px 0 #171717; }
+/* Analyze, Explore, Community, Login, Contribute and Rewards (as in ui-preview): the landing page's stickers in a band at the top of the page
+   instead of the monochrome pattern, faded out at the sides and towards the content below */
+#view-analyze::before,
+#view-explore::before,
+#view-community::before,
+#view-login::before,
+#view-contribute::before,
+#view-rewards::before { content: none; }
+/* a soft patch of page colour behind a page's heading, so the stickers never sit under the text */
+#view-explore > .hero,
+#view-community > .hero,
+.shop-head h2 { position: relative; }
+#view-explore > .hero::before,
+#view-community > .hero::before,
+.shop-head h2::before { content: ""; position: absolute; z-index: -1; inset: -24px -40px; max-width: calc(100% + 80px); width: 44rem; border-radius: 48px; background: var(--bg); filter: blur(16px); }
+/* Login is the whole page, so its stickers fill it */
+#view-login { min-height: calc(100vh - 82px); }
+#loginStickers { height: auto; bottom: 0; }
+.sticker-field.sticker-band { bottom: auto; height: 340px; -webkit-mask-image: linear-gradient(to right, transparent, #000 12%, #000 88%, transparent), linear-gradient(to bottom, #000 40%, transparent); -webkit-mask-composite: source-in; mask-image: linear-gradient(to right, transparent, #000 12%, #000 88%, transparent), linear-gradient(to bottom, #000 40%, transparent); mask-composite: intersect; }
 /* On wide screens the logo breaks out of the 1040px column toward the right edge of the window (keeping a 48px gutter). */
-.home-brandmark { display: grid; place-items: center end; justify-self: end; align-self: center; width: calc(100% + max(0px, 50vw - 548px)); min-width: 0; margin-right: calc(-1 * max(0px, 50vw - 548px)); transform: translateY(-22px); }
-.home-brandmark img { display: block; width: min(100%, 540px, 62vh); height: auto; }
 .home-link { color: var(--text); font-size: 14px; font-weight: 600; }
 .home-link:hover { color: var(--accent); }
 
@@ -639,8 +691,9 @@ textarea:focus-visible, input:focus-visible, select:focus-visible { outline: 2px
 }
 .tabs a:hover { background: transparent; color: var(--accent); text-decoration: none; }
 .tabs a.active { color: var(--muted); background: transparent; font-weight: 500; text-decoration: underline; text-decoration-thickness: 2px; text-decoration-color: var(--accent); text-underline-offset: 6px; }
-.quality-reward-link { width: 36px; height: 36px; margin-left: auto; display: grid; place-items: center; border: 1px solid var(--border); border-radius: 6px; flex: none; }
-.topbar:has(.quality-reward-link.hidden) .theme-toggle { margin-left: auto; }
+.quality-reward-link { width: 36px; height: 36px; display: grid; place-items: center; border: 1px solid var(--border); border-radius: 6px; flex: none; }
+/* rewards, account and theme: one group at the right end, evenly spaced whether or not you're logged in */
+.topbar-actions { display: flex; align-items: center; gap: 10px; margin-left: auto; flex: none; }
 .quality-reward-link:hover, .quality-reward-link.active { background: var(--accent-soft); text-decoration: none; }
 .quality-reward-link img { display: block; width: 22px; height: 22px; }
 :root[data-theme="dark"] .quality-reward-link img { filter: invert(1); }
@@ -656,8 +709,7 @@ textarea:focus-visible, input:focus-visible, select:focus-visible { outline: 2px
   .brand img { height: 42px; }
   .tabs { order: 3; width: 100%; min-width: 0; gap: 0; }
   .tabs a { flex: 1; padding: 7px 4px; font-size: 10px; white-space: nowrap; text-align: center; }
-  .quality-reward-link { order: 1; margin-left: 0; }
-  .theme-toggle { order: 2; }
+  .topbar-actions { gap: 8px; }
 }
 
 /* Theme colors change independently of the page layout. */
@@ -676,7 +728,6 @@ textarea:focus-visible, input:focus-visible, select:focus-visible { outline: 2px
   --warn-soft: #302718;
   --bad: #ff7b72;
   --bad-soft: #351e20;
-  --home-pattern: url("logo/background%20pattern%20color.svg");
 }
 :root[data-theme="dark"] .topbar { background: rgba(13,17,23,.94); border-color: var(--border); }
 :root[data-theme="dark"] .card,
@@ -716,32 +767,8 @@ textarea:focus-visible, input:focus-visible, select:focus-visible { outline: 2px
 :root[data-theme="dark"] .badge.submitted { background: #202a34; color: var(--text); }
 :root[data-theme="dark"] .form input[type="file"]::file-selector-button { background: #273542; color: var(--text); }
 :root[data-theme="dark"] .file-remove:hover { background: #273542; }
-:root[data-theme="dark"] .home-view::before { opacity: .14; filter: invert(1) hue-rotate(180deg); }
-:root[data-theme="dark"] .home-hero h1,
-:root[data-theme="dark"] .home-copy { color: #e6edf3; }
-:root[data-theme="dark"] .home-pill { border-color: #d6d6d6; background: #0d1117; color: #f0f0f0; box-shadow: 0 5px 0 #000; }
-:root[data-theme="dark"] .home-pill:hover { background: #0d1117; box-shadow: 0 3px 0 #000; }
 
-/* Landing hero treatment follows the supplied poster reference. */
-.home-pill { border: 1.5px solid #454545; border-radius: 999px; background: var(--bg); color: #252525; box-shadow: 0 5px 0 #171717; font-size: 13px; font-weight: 700; }
-.home-pill:hover { transform: translateY(2px); background: var(--bg); box-shadow: 0 3px 0 #171717; }
 
-@media (max-width: 760px) {
-  .home-view { min-height: 0; grid-template-columns: 1fr; gap: 12px; padding-top: 32px; }
-  .home-hero { max-width: 620px; padding: 20px 0; }
-  .home-hero h1 { font-size: clamp(60px, 13vw, 84px); }
-  .home-brandmark { width: 100%; margin-right: 0; transform: none; }
-  .home-brandmark img { width: min(52vw, 240px); }
-}
-
-@media (max-width: 480px) {
-  .home-view { gap: 4px; }
-  .home-hero h1 { font-size: clamp(56px, 15vw, 72px); }
-  .home-copy { font-size: 12px; }
-  .home-actions { gap: 16px; }
-  .home-pill { min-height: 48px; padding: 10px 18px; font-size: 12px; }
-  .home-brandmark img { width: min(46vw, 180px); }
-}
 
 /* Analyze: sample analysis (resume drop zone, staged progress, richer results) */
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
@@ -1058,12 +1085,10 @@ svg.coin path { fill: #fff6d8; stroke: #c98a0c; stroke-width: .8; stroke-linejoi
 .shop-detail-when .shop-meta { color: var(--text); font-size: 14px; }
 
 /* Account link in the top bar */
-.account-link { display: inline-grid; place-items: center; min-width: 36px; height: 36px; margin-left: 8px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; color: var(--text); font-size: 13px; font-weight: 600; white-space: nowrap; flex: none; }
-.topbar:has(.quality-reward-link.hidden) .account-link { margin-left: auto; }
+.account-link { display: inline-grid; place-items: center; min-width: 36px; height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; color: var(--text); font-size: 13px; font-weight: 600; white-space: nowrap; flex: none; }
 .account-link:hover { background: var(--accent-soft); text-decoration: none; }
 .account-link.signed-in { padding: 0; width: 36px; border: 0; background: linear-gradient(135deg, #66abcf, #3f7fa3); color: #fff; font-size: 12px; letter-spacing: .02em; }
 .account-link.signed-in.active { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
-.account-link + .theme-toggle { margin-left: 8px; }
 
 /* Analyze: session dock on the left, workspace on the right */
 main:has(#view-analyze:not(.hidden)) { max-width: 1240px; }
@@ -1219,7 +1244,6 @@ a.profile-stat:hover { border-color: var(--accent); text-decoration: none; }
   .profile-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 480px) {
-  .account-link { order: 1; margin-left: 0; }
   .ls { flex-wrap: wrap; }
   .profile-return { grid-template-columns: 1fr; }
   .profile-return .btn { grid-column: 1; grid-row: auto; justify-self: start; margin-top: 8px; }
@@ -1228,7 +1252,9 @@ a.profile-stat:hover { border-color: var(--accent); text-decoration: none; }
 :root[data-theme="dark"] .session-name:hover, :root[data-theme="dark"] .session-name:focus { border-color: var(--border); }
 
 /* Contributor dashboard: points banner, level track, events table */
-.cx-hero { position: relative; margin: -32px 0 40px; padding: 40px 0 44px; background: var(--accent-soft); box-shadow: 0 0 0 100vmax var(--accent-soft); clip-path: inset(0 -100vmax); }
+/* no fill of its own: the page's sticker band shows behind it, with a soft patch of page colour behind the text */
+.cx-hero { position: relative; margin: -32px 0 40px; padding: 40px 0 44px; }
+.cx-hero::before { content: ""; position: absolute; z-index: -1; top: 16px; bottom: 12px; left: -40px; width: min(44rem, calc(100% + 80px)); border-radius: 48px; background: var(--bg); filter: blur(16px); }
 .cx-who { margin: 0; color: var(--muted); font-size: 14px; }
 .cx-points { display: flex; align-items: flex-end; gap: 10px; margin: 0; line-height: .9; }
 .cx-points strong { font-size: clamp(72px, 12vw, 128px); font-weight: 800; letter-spacing: -.05em; color: var(--text); }

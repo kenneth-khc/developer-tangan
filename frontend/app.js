@@ -1562,6 +1562,131 @@ function reviewContribution(id) {
   renderUpskilling();
 }
 
+// ---- Landing page sticker field (ported from ui-preview's StickerField) ----
+// The pattern is drawn sticker by sticker in the layout of the original repeating pattern, so the stickers that come
+// within STICKER_MARGIN of the logo's artwork can slide straight outward, just far enough; every other sticker stays
+// where the pattern puts it. Positions are in the pattern tile's units (1440 × 810), top-left corner.
+const STICKER_TILE = { width: 1440, height: 810 };
+const STICKER_TILE_PX = 998; // one repeat of the pattern on screen, in css px
+const STICKER_MARGIN = 24; // stickers closer than this to the logo are pushed until they're this far from it
+const STICKER_GAP = 8; // gap kept between a nudged sticker and its neighbours
+const STICKERS = [
+  [65.8, 60.8, 215.8, 114.2], [291.7, 200.8, 225, 113.3], [375.8, 411.7, 175.8, 125], [653.3, 284.2, 134.2, 135.8],
+  [969.2, 212.5, 134.2, 119.2], [139.2, 587.5, 141.7, 113.3], [827.5, 53.3, 134.2, 119.2], [1200, 39.2, 108.3, 136.7],
+  [553.3, 50.8, 134.2, 166.7], [535.8, 515.8, 133.3, 154.2], [80.8, 335, 158.3, 156.7], [1188.3, 320.8, 145.8, 164.2],
+  [840, 430, 220.8, 130], [1143.3, 588.3, 146.7, 127.5], [792.5, 615.8, 119.2, 130],
+].map(([x, y, w, h], i) => ({ x, y, w, h, src: `logo/stickers/sticker-${i + 1}.webp` }));
+// Where the artwork sits inside the logo SVG (681 × 440.3): the rest of the image is empty space.
+const LOGO_ARTWORK = { left: 200 / 681, top: 77 / 440.3, width: 433 / 681, height: 343 / 440.3 };
+
+// A stable 0–1 number per sticker, so each one keeps its own rhythm across layouts.
+function seeded(key, salt) {
+  let hash = 2166136261 ^ salt;
+  for (const char of key) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  return ((hash >>> 0) % 10000) / 10000;
+}
+
+const boxesOverlap = (a, b, pad = 0) => a.x < b.x + b.w + pad && b.x < a.x + a.w + pad && a.y < b.y + b.h + pad && b.y < a.y + a.h + pad;
+
+function logoArtworkRect() {
+  const box = $("homeLogo").getBoundingClientRect();
+  if (!box.width) return null;
+  return {
+    left: box.left + box.width * LOGO_ARTWORK.left,
+    top: box.top + box.height * LOGO_ARTWORK.top,
+    width: box.width * LOGO_ARTWORK.width,
+    height: box.height * LOGO_ARTWORK.height,
+  };
+}
+
+function arrangeStickers(bounds, tileWidth, avoid) {
+  const scale = tileWidth / STICKER_TILE.width;
+  const tileW = STICKER_TILE.width * scale;
+  const tileH = STICKER_TILE.height * scale;
+  // every sticker of every tile that reaches into the field, as a repeating background would draw them
+  const all = [];
+  for (let ty = 0; ty * tileH < bounds.height; ty++)
+    for (let tx = 0; tx * tileW < bounds.width; tx++)
+      STICKERS.forEach((s, i) => {
+        const box = { x: tx * tileW + s.x * scale, y: ty * tileH + s.y * scale, w: s.w * scale, h: s.h * scale };
+        if (box.x < bounds.width && box.y < bounds.height) all.push({ ...box, src: s.src, key: `${tx}-${ty}-${i}` });
+      });
+  if (!avoid) return all;
+
+  const zone = {
+    x: avoid.left - bounds.left - STICKER_MARGIN,
+    y: avoid.top - bounds.top - STICKER_MARGIN,
+    w: avoid.width + STICKER_MARGIN * 2,
+    h: avoid.height + STICKER_MARGIN * 2,
+  };
+  const centre = { x: zone.x + zone.w / 2, y: zone.y + zone.h / 2 };
+  // a nudged sticker may not stick out of the field any further than it already did (no sliding under the header)
+  const inside = (b, from) =>
+    b.x >= Math.min(0, from.x) && b.y >= Math.min(0, from.y) &&
+    b.x + b.w <= Math.max(bounds.width, from.x + from.w) && b.y + b.h <= Math.max(bounds.height, from.y + from.h);
+  const kept = all.filter((s) => !boxesOverlap(s, zone));
+  for (const s of all.filter((s) => boxesOverlap(s, zone))) {
+    // push along the line from the logo's centre through the sticker's centre; if a neighbour is in the way, tilt
+    // the direction a little at a time
+    const away = Math.atan2(s.y + s.h / 2 - centre.y, s.x + s.w / 2 - centre.x);
+    let spot = null;
+    for (const tilt of [0, 0.25, -0.25, 0.5, -0.5, 0.8, -0.8]) {
+      for (let distance = 4; !spot && distance <= 400; distance += 4) {
+        const candidate = { ...s, x: s.x + Math.cos(away + tilt) * distance, y: s.y + Math.sin(away + tilt) * distance };
+        if (!boxesOverlap(candidate, zone) && inside(candidate, s) && !kept.some((k) => boxesOverlap(candidate, k, STICKER_GAP))) spot = candidate;
+      }
+      if (spot) break;
+    }
+    if (spot) kept.push(spot); // nowhere to go (very narrow screens): leave it out rather than crowd the logo
+  }
+  return kept;
+}
+
+// Each sticker field: its element, its tile width on screen and, optionally, a box (viewport coordinates) to keep clear.
+const STICKER_FIELDS = [
+  { id: "stickerField", tileWidth: STICKER_TILE_PX, avoid: logoArtworkRect },
+  // the other pages: the same pattern at 80% tile size, so the stickers sit closer together
+  { id: "analyzeStickers", tileWidth: 798 },
+  { id: "exploreStickers", tileWidth: 798 },
+  { id: "communityStickers", tileWidth: 798 },
+  { id: "loginStickers", tileWidth: 798 },
+  { id: "contributeStickers", tileWidth: 798 },
+  { id: "rewardsStickers", tileWidth: 798 },
+];
+
+function renderStickerField(spec) {
+  cancelAnimationFrame(spec.frame);
+  spec.frame = requestAnimationFrame(() => {
+    const field = $(spec.id);
+    const bounds = field.getBoundingClientRect();
+    if (!bounds.width) return; // its page is hidden
+    field.replaceChildren(...arrangeStickers(bounds, spec.tileWidth, spec.avoid?.() ?? null).map((s) => {
+      const img = new Image();
+      img.src = s.src;
+      img.alt = "";
+      img.draggable = false;
+      img.decoding = "async";
+      Object.assign(img.style, {
+        left: `${s.x}px`, top: `${s.y}px`, width: `${s.w}px`, height: `${s.h}px`,
+        // swell: 3.5–6.5 s per breath; fade: 5–9 s. Both start partway through, so no two stickers move together
+        animationDuration: `${3.5 + seeded(s.key, 1) * 3}s, ${5 + seeded(s.key, 3) * 4}s`,
+        animationDelay: `${-seeded(s.key, 2) * 6.5}s, ${-seeded(s.key, 4) * 9}s`,
+      });
+      return img;
+    }));
+  });
+}
+
+function initStickerFields() {
+  const renderAll = () => STICKER_FIELDS.forEach(renderStickerField);
+  // re-measure whenever a field changes size (including its page being shown); the landing field also once the logo
+  // has loaded and finished fading in
+  STICKER_FIELDS.forEach((spec) => new ResizeObserver(() => renderStickerField(spec)).observe($(spec.id)));
+  $("homeLogo").addEventListener("load", () => renderStickerField(STICKER_FIELDS[0]));
+  document.querySelector(".home-brandmark").addEventListener("animationend", () => renderStickerField(STICKER_FIELDS[0]));
+  window.addEventListener("resize", renderAll);
+}
+
 populateSelect("analysisLocation", [...MOCK.states, "Online"], "Anywhere in Malaysia");
 populateSelect("communityFilter", MOCK.niches.map((niche) => niche.name), "All niches");
 populateSelect("cNiche", MOCK.niches.map((niche) => niche.name));
@@ -1577,6 +1702,7 @@ $("themeToggle").addEventListener("click", () => {
 renderAccountUI();
 route();
 window.addEventListener("hashchange", route);
+initStickerFields();
 
 $("profiles").addEventListener("input", () => {
   showError("analysisError", "");

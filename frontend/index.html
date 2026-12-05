@@ -18,28 +18,40 @@
       <a href="#community" data-route="community">Community</a>
       <a href="#contribute" data-route="contribute">Contribute</a>
     </nav>
-    <a href="#rewards" class="quality-reward-link hidden" id="qualityRewardsLink" data-route="rewards" aria-label="Quality rewards" title="Quality rewards"><img src="logo/quality-reward-svgrepo-com.svg" alt="" /></a>
-    <a href="#login" class="account-link" id="accountLink" data-route="profile">Log in</a>
-    <button type="button" class="theme-toggle" id="themeToggle" aria-label="Switch to dark mode" title="Switch to dark mode" aria-pressed="false">
-      <svg class="theme-icon theme-icon-moon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.7 12.8A7.4 7.4 0 0 1 7.2 3.3a7.5 7.5 0 1 0 9.5 9.5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      <svg class="theme-icon theme-icon-sun" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M10 1.8v2M10 16.2v2M18.2 10h-2M3.8 10h-2m14-5.8-1.4 1.4M5.6 14.4l-1.4 1.4m11.6 0-1.4-1.4M5.6 5.6 4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-    </button>
+    <div class="topbar-actions">
+      <a href="#rewards" class="quality-reward-link hidden" id="qualityRewardsLink" data-route="rewards" aria-label="Quality rewards" title="Quality rewards"><img src="logo/quality-reward-svgrepo-com.svg" alt="" /></a>
+      <a href="#login" class="account-link" id="accountLink" data-route="profile">Log in</a>
+      <button type="button" class="theme-toggle" id="themeToggle" aria-label="Switch to dark mode" title="Switch to dark mode" aria-pressed="false">
+        <svg class="theme-icon theme-icon-moon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.7 12.8A7.4 7.4 0 0 1 7.2 3.3a7.5 7.5 0 1 0 9.5 9.5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <svg class="theme-icon theme-icon-sun" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M10 1.8v2M10 16.2v2M18.2 10h-2M3.8 10h-2m14-5.8-1.4 1.4M5.6 14.4l-1.4 1.4m11.6 0-1.4-1.4M5.6 5.6 4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+      </button>
+    </div>
   </header>
 
   <main>
     <section id="view-home" class="view home-view">
+      <div class="sticker-field" id="stickerField" aria-hidden="true"></div>
       <div class="home-hero">
-        <h1>Make your<br />skills go<br />further</h1>
-        <p class="home-copy">See how your experience matches a tech role. Discover what to learn next and explore opportunities across Malaysia.</p>
-        <div class="home-actions">
-          <a class="btn home-pill" href="#analyze">Check my fit <span aria-hidden="true">→</span></a>
-          <a class="btn home-pill" href="#explore">Explore the tech scene <span aria-hidden="true">→</span></a>
+        <div class="home-headline">
+          <div class="home-headline-backdrop" aria-hidden="true"></div>
+          <h1 class="blur-fade" style="--fade-delay: .09s">Make your<br />skills go<br />further</h1>
+          <p class="home-copy blur-fade" style="--fade-delay: .16s">See how your experience matches a tech role. Discover what to learn next and explore opportunities across Malaysia.</p>
+        </div>
+        <div class="home-actions blur-fade" style="--fade-delay: .24s">
+          <a class="btn home-pill" href="#analyze">Check my fit <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg></a>
+          <a class="btn home-pill" href="#explore">Explore the tech scene <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg></a>
         </div>
       </div>
-      <div class="home-brandmark"><img id="homeLogo" src="logo/devtangan_light.svg" alt="Developer Tangan" /></div>
+      <div class="home-brandmark blur-fade" style="--fade-delay: .19s">
+        <div class="home-logo-wrap">
+          <div class="home-logo-halo" aria-hidden="true"></div>
+          <img id="homeLogo" src="logo/devtangan_light.svg" alt="Developer Tangan" />
+        </div>
+      </div>
     </section>
 
     <section id="view-analyze" class="view hidden">
+      <div class="sticker-field sticker-band" id="analyzeStickers" aria-hidden="true"></div>
       <div class="an-shell">
         <aside class="an-dock" id="anDock" aria-label="Your analyses">
           <button type="button" class="dock-profile" id="dockProfile">
@@ -186,6 +198,7 @@
 
     <!-- EXPLORE -->
     <section id="view-explore" class="view hidden">
+      <div class="sticker-field sticker-band" id="exploreStickers" aria-hidden="true"></div>
       <div class="hero">
         <h1>Explore Malaysia's tech landscape</h1>
         <p class="muted">Browse tech niches and compare talent supply with employer demand across Malaysia.</p>
@@ -259,6 +272,7 @@
     </section>
 
     <section id="view-community" class="view hidden">
+      <div class="sticker-field sticker-band" id="communityStickers" aria-hidden="true"></div>
       <div class="hero">
         <h1>Community directory</h1>
         <p class="muted">Find upcoming tech events and communities to join across Malaysia.</p>
@@ -290,6 +304,7 @@
 
     <!-- LOGIN -->
     <section id="view-login" class="view hidden">
+      <div class="sticker-field sticker-band" id="loginStickers" aria-hidden="true"></div>
       <div id="authView" class="auth">
         <div class="card auth-card">
           <p class="eyebrow" id="authEyebrow">Welcome to DeveloperTangan</p>
@@ -360,6 +375,7 @@
 
     <!-- CONTRIBUTE -->
     <section id="view-contribute" class="view hidden">
+      <div class="sticker-field sticker-band" id="contributeStickers" aria-hidden="true"></div>
       <div id="dashView" class="hidden">
         <section class="cx-hero" aria-labelledby="dashName">
           <p class="cx-who" id="dashName"></p>
@@ -390,6 +406,7 @@
     </section>
 
     <section id="view-rewards" class="view hidden">
+      <div class="sticker-field sticker-band" id="rewardsStickers" aria-hidden="true"></div>
       <div class="shop-head">
         <h2>Rewards shop</h2>
         <div class="shop-head-tools">
