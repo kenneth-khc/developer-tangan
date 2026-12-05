@@ -21,6 +21,17 @@ from app.seed.seed import seed
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 
+class FrontendFiles(StaticFiles):
+    """The frontend, served with `Cache-Control: no-cache`: the browser re-checks every file on each load (a cheap 304
+    while it's unchanged). Without it, browsers guess a freshness time and can pair a new index.html with an old
+    app.js, which leaves new buttons with no handlers."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 def create_app(settings: Settings | None = None, llm: LLM | None = None) -> FastAPI:
     settings = settings or get_settings()
 
@@ -57,7 +68,7 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
     app = FastAPI(title="DeveloperTangan API", version="0.1.0", lifespan=lifespan)
     app.include_router(router)
     if settings.frontend_dir.is_dir():
-        app.mount("/", StaticFiles(directory=settings.frontend_dir, html=True), name="frontend")
+        app.mount("/", FrontendFiles(directory=settings.frontend_dir, html=True), name="frontend")
     return app
 
 

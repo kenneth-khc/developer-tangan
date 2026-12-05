@@ -11,15 +11,15 @@
 </head>
 <body>
   <header class="topbar">
-    <a href="#home" class="brand" data-route="home" aria-label="Go to the home page"><img id="brandLogo" src="logo/devtangan%20logo%20split%20dark%20.svg" alt="DeveloperTangan" /></a>
+    <a href="#home" class="brand" data-route="home" aria-label="Go to the home page"><img id="brandLogo" src="logo/devtangan_split_light.svg" alt="DeveloperTangan" /></a>
     <nav class="tabs">
       <a href="#analyze" data-route="analyze">Analyze</a>
       <a href="#explore" data-route="explore">Explore</a>
       <a href="#community" data-route="community">Community</a>
       <a href="#contribute" data-route="contribute">Contribute</a>
+      <a href="#rewards" data-route="rewards" id="rewardsTab" class="hidden">Rewards</a>
     </nav>
     <div class="topbar-actions">
-      <a href="#rewards" class="quality-reward-link hidden" id="qualityRewardsLink" data-route="rewards" aria-label="Quality rewards" title="Quality rewards"><img src="logo/quality-reward-svgrepo-com.svg" alt="" /></a>
       <a href="#login" class="account-link" id="accountLink" data-route="profile">Log in</a>
       <button type="button" class="theme-toggle" id="themeToggle" aria-label="Switch to dark mode" title="Switch to dark mode" aria-pressed="false">
         <svg class="theme-icon theme-icon-moon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.7 12.8A7.4 7.4 0 0 1 7.2 3.3a7.5 7.5 0 1 0 9.5 9.5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -60,23 +60,23 @@
             <span class="dock-chevron" aria-hidden="true">›</span>
           </button>
           <button type="button" class="btn primary block dock-new" id="newSession">+ New analysis</button>
-          <button type="button" class="dock-toggle" id="dockToggle" aria-expanded="false" aria-controls="dockBody">Sessions &amp; linked accounts <span aria-hidden="true">+</span></button>
+          <button type="button" class="dock-toggle" id="dockToggle" aria-expanded="false" aria-controls="dockBody">Sessions <span aria-hidden="true">+</span></button>
           <div class="dock-body" id="dockBody">
             <section class="dock-section" aria-labelledby="sessionsLabel">
               <p class="dock-label" id="sessionsLabel">Sessions <span class="muted" id="sessionCount"></span></p>
               <ul class="session-list" id="sessionList"></ul>
-            </section>
-            <section class="dock-section" aria-labelledby="linksLabel">
-              <p class="dock-label" id="linksLabel"><span id="linksLabelText">Supported platforms</span> <a href="#profile" id="manageLinks" class="hidden">Manage</a></p>
-              <ul class="dock-links" id="dockLinks"></ul>
             </section>
           </div>
         </aside>
 
         <div class="an-main">
           <div class="card notice an-gate hidden" id="anGate">
-            <p>Log in to run an analysis</p>
-            <span class="small">You can fill in the form now. When you press Analyze we'll ask you to log in, then link the accounts you pasted, so we only ever analyze profiles that are yours. Or press <strong>Try an example</strong> to see the whole flow with demo data.</span>
+            <p>See the whole flow before you sign up</p>
+            <span class="small">Explore a sample profile with linked accounts: deep scan, gap map, a journey and check-ins. To scan your own work, log in and link a platform that shows practical work.</span>
+            <div class="an-gate-actions">
+              <button type="button" class="btn primary" id="gateExample">Explore an example journey</button>
+              <a class="btn" href="#login">Log in</a>
+            </div>
           </div>
 
           <div class="session-head hidden" id="sessionHead">
@@ -89,17 +89,15 @@
           </div>
 
           <form class="card form" id="analyzeForm">
-            <ol class="an-steps" aria-label="Steps">
-              <li id="stepLink"><span>1</span>Link accounts</li>
-              <li id="stepJob"><span>2</span>Add target jobs</li>
-              <li id="stepPick"><span>3</span>Choose projects</li>
-            </ol>
-            <label for="profiles">Your public profiles</label>
-            <textarea id="profiles" rows="3" required placeholder="One profile link per line, e.g. https://github.com/your-name" aria-describedby="profileHint"></textarea>
-            <p id="profileHint" class="muted small field-hint">Each profile must be linked to your account first. We check the link belongs to you.</p>
-            <ul class="link-status" id="detected" aria-live="polite"></ul>
+            <p class="field-label">Accounts to scan <span class="muted small" id="linkedCount"></span> <a href="#profile" class="small field-label-link">Manage linked accounts</a></p>
+            <ul class="acct-list" id="linkedAccounts" aria-live="polite"></ul>
+            <p id="practicalNote" class="practical-note muted small hidden" aria-live="polite"></p>
 
-            <p id="profileRetired" class="muted small field-hint hidden"></p>
+            <details class="secrets-panel" id="scanSecretsPanel">
+              <summary><span class="field-label">Private access and secrets <span class="muted small">(optional)</span></span><span class="muted small" id="scanSecretsCount"></span><span class="chevron" aria-hidden="true">⌄</span></summary>
+              <p class="muted small secret-why">Add an access token so the deep scan can read private repos and notebooks, or keys your projects need to run. Kept in this tab's memory only: never saved to your account or this browser, never shown to the AI model or written to a log, and gone when you reload or log out. Only the scan's sandbox receives them, as environment variables, and it is destroyed afterwards. Use read-only tokens with the least access you can.</p>
+              <div id="scanSecrets"></div>
+            </details>
 
             <label for="resume">Resume <span class="muted">(optional)</span></label>
             <input id="resume" class="visually-hidden" type="file" accept=".pdf,.txt" aria-describedby="resumeHint" />
@@ -108,36 +106,28 @@
               <span class="file-name"><span id="resumeName"></span> <span class="muted small" id="resumeSize"></span></span>
               <button type="button" class="file-remove" id="resumeRemove" aria-label="Remove attached resume">&times;</button>
             </div>
-            <p id="resumeHint" class="muted small field-hint">PDF or .txt up to 5 MB; its projects and repo links count as evidence.</p>
+            <p id="resumeHint" class="muted small field-hint">PDF or .txt up to 5 MB. Counts as evidence with less weight than code: a claim on its own tops out at Partial.</p>
 
-            <label for="job">Target jobs</label>
-            <textarea id="job" rows="5" required placeholder="Paste job posting links (one per line) or job descriptions. Leave a blank line between descriptions." aria-describedby="jobHint"></textarea>
-            <p id="jobHint" class="muted small field-hint">Up to 5 jobs. We read what they ask for, then rank your projects by how well they show it.</p>
+            <label for="job">Target job</label>
+            <textarea id="job" rows="5" required placeholder="Paste the job posting link, or the role and its description." aria-describedby="jobHint"></textarea>
+            <p id="jobHint" class="muted small field-hint">Everything is mapped against this. Paste the whole posting as it is. For several postings of the same role, put a line with --- between them (up to 5).</p>
             <div class="form-inline-actions">
-              <button type="button" class="btn" id="readJobs">Read requirements</button>
+              <button type="button" class="btn" id="readJobs">Rank my work for this job</button>
               <span class="muted small" id="readJobsNote" aria-live="polite"></span>
             </div>
 
-            <div class="job-reqs hidden" id="jobReqs" aria-live="polite">
-              <p class="picker-title">What <span id="jobReqsWho">this job asks</span> for</p>
-              <div id="jobReqsJobs"></div>
-              <ul class="req-chips" id="jobReqsList"></ul>
-            </div>
-
             <div class="project-picker hidden" id="projectPicker">
-              <p class="picker-title">Your projects, ranked for these jobs <span class="muted small" id="pickerCount"></span></p>
-              <p class="muted small field-hint">The best matches are ticked for you. Untick anything that doesn't show your current skills, like old coursework.</p>
+              <p class="picker-title">Past work to deep-scan <span class="muted small" id="pickerCount"></span></p>
+              <p class="muted small field-hint">Ranked against the job. Untick anything that no longer shows your skills, like old coursework.</p>
               <ol class="picker-ranked" id="pickerGroups"></ol>
             </div>
             <p id="pickerHint" class="muted small field-hint hidden"></p>
 
-            <label for="analysisLocation">Find opportunities near</label>
-            <select id="analysisLocation"></select>
             <p id="analysisError" class="form-error hidden" role="alert"></p>
 
             <div class="form-actions">
               <button type="button" class="btn ghost" id="fillSample">Try an example</button>
-              <button type="submit" class="btn primary" id="analyzeSubmit">Analyze my fit</button>
+              <button type="submit" class="btn primary" id="analyzeSubmit">Deep scan for gaps</button>
             </div>
           </form>
 
@@ -154,7 +144,7 @@
       <div id="results" class="hidden">
         <div class="card notice sample-notice hidden" id="sampleNotice">
           <p>Sample analysis</p>
-          <span class="small">Generated in your browser from built-in demo data: no profiles were fetched and no model was run. Evidence comes only from the platforms you listed, and job listings are examples.</span>
+          <span class="small">Generated in your browser from built-in demo data: no profiles were fetched and no model was run. Evidence comes only from the accounts you included; job listings and check-ins are simulated.</span>
         </div>
         <div class="card notice warnings hidden" id="analysisWarnings">
           <p>Some sources couldn't be used</p>
@@ -172,24 +162,33 @@
         </div>
 
         <div class="card">
-          <h3>Requirement evidence</h3>
-          <p class="muted small">Expand a requirement to see how evidence from your public profiles maps to it.</p>
+          <h3>Gap analysis</h3>
+          <p class="muted small">Expand a requirement to see its evidence and what's missing.</p>
           <div class="req-list" id="reqList"></div>
         </div>
 
-        <div class="card">
-          <div class="subtabs">
-            <button class="subtab active" data-sub="projects">Project suggestions</button>
-            <button class="subtab" data-sub="events">Events &amp; upskilling</button>
-          </div>
-          <div id="sub-projects" class="sub"></div>
-          <div id="sub-events" class="sub hidden"></div>
+        <div class="card" id="planCard">
+          <h3>Gap-closing plan</h3>
+          <p class="muted small">Ranked by how far each moves your gaps. Open one to see its pass/fail criteria and start a journey.</p>
+          <div id="sub-projects"></div>
         </div>
 
-        <div class="card">
-          <h3>Jobs that fit you today</h3>
-          <p class="muted small">Roles where your current evidence holds up.</p>
-          <div class="grid" id="jobList"></div>
+        <div class="card" id="journeyCard">
+          <h3>Your journeys</h3>
+          <div class="journey-list" id="journeyList"></div>
+        </div>
+
+        <div class="card" id="opportunitiesCard">
+          <div class="opps-head">
+            <h3>Opportunities</h3>
+            <label class="opps-near" for="analysisLocation">Near <select id="analysisLocation"></select></label>
+          </div>
+          <div class="subtabs">
+            <button class="subtab active" data-sub="jobs">Jobs that fit you today</button>
+            <button class="subtab" data-sub="events">Events &amp; learning</button>
+          </div>
+          <div id="sub-jobs" class="sub"><div class="grid" id="jobList"></div></div>
+          <div id="sub-events" class="sub hidden"></div>
         </div>
       </div>
         </div>
@@ -199,16 +198,15 @@
     <!-- EXPLORE -->
     <section id="view-explore" class="view hidden">
       <div class="sticker-field sticker-band" id="exploreStickers" aria-hidden="true"></div>
-      <div class="hero">
-        <h1>Explore Malaysia's tech landscape</h1>
+      <div class="hero page-headline">
+        <h1>Explore<br />Malaysia's tech<br />landscape</h1>
         <p class="muted">Browse tech niches and compare talent supply with employer demand across Malaysia.</p>
       </div>
 
       <div class="card explore-map">
         <div class="explore-map-header">
           <p class="eyebrow" id="exploreMapType">Malaysia · 3D map</p>
-          <h3>Supply &amp; demand by region</h3>
-          <p class="muted small" id="exploreMapHint">Drag to rotate; right-drag or use two fingers to pan. Select a region to isolate it, then zoom in for districts.</p>
+          <h3>Supply &amp; demand by region <span class="info-tip" id="exploreMapHint" tabindex="0" role="img" aria-label="Drag to rotate; right-drag or use two fingers to pan. Select a region to isolate it, then zoom in for districts." data-tip="Drag to rotate; right-drag or use two fingers to pan. Select a region to isolate it, then zoom in for districts.">?</span></h3>
         </div>
         <div class="explore-map-toolbar">
           <div class="explore-map-actions" role="group" aria-label="Map controls">
@@ -262,8 +260,7 @@
         <div class="explore-evidence-head">
           <div>
             <p class="eyebrow" id="exploreEvidenceScope">Malaysia · All niches · 2026 Q4</p>
-            <h3>Evidence behind the numbers</h3>
-            <p class="muted small">Follows the region, niche and quarter selected on the map.</p>
+            <h3>Evidence behind the numbers <span class="info-tip" tabindex="0" role="img" aria-label="Follows the region, niche and quarter selected on the map." data-tip="Follows the region, niche and quarter selected on the map.">?</span></h3>
           </div>
         </div>
         <div class="explore-map-evidence" id="exploreMapEvidence" aria-live="polite"></div>
@@ -273,16 +270,15 @@
 
     <section id="view-community" class="view hidden">
       <div class="sticker-field sticker-band" id="communityStickers" aria-hidden="true"></div>
-      <div class="hero">
-        <h1>Community directory</h1>
+      <div class="hero page-headline">
+        <h1>Community<br />directory</h1>
         <p class="muted">Find upcoming tech events and communities to join across Malaysia.</p>
       </div>
       <section class="directory" id="communityDirectory" aria-labelledby="directoryTitle">
         <div class="directory-head">
           <div>
             <p class="eyebrow">Get involved</p>
-            <h2 id="directoryTitle">Events and communities</h2>
-            <p class="muted small">Filter by state and niche. These filters are independent of the Explore map.</p>
+            <h2 id="directoryTitle">Events and communities <span class="info-tip" tabindex="0" role="img" aria-label="Filter by state and niche. These filters are independent of the Explore map." data-tip="Filter by state and niche. These filters are independent of the Explore map.">?</span></h2>
           </div>
           <div class="directory-filters">
             <label>State <select id="directoryState"></select></label>
@@ -363,7 +359,7 @@
       <div class="profile-grid">
         <section class="card" aria-labelledby="linkedTitle">
           <h3 id="linkedTitle">Linked accounts</h3>
-          <p class="muted small">Analyze only reads profiles you've linked here. Linking proves an account is yours, so nobody else can analyze it under your name.</p>
+          <p class="muted small">Analyze only reads profiles you've linked here. Linking proves an account is yours, so nobody else can analyze it under your name. At least one must show practical work — GitHub, GitLab, Kaggle, CTFtime or itch.io.</p>
           <ul class="linked-list" id="linkedList"></ul>
         </section>
         <section class="card" aria-labelledby="historyTitle">
@@ -564,7 +560,7 @@
         <button class="icon-btn" data-close aria-label="Close dialog">&times;</button>
       </div>
       <div id="detailBody"></div>
-      <div class="form-actions"><button class="btn primary" data-close>Got it</button></div>
+      <div class="form-actions" id="detailFooter"><button class="btn primary" data-close>Got it</button></div>
     </div>
   </div>
 

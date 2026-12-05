@@ -23,6 +23,9 @@ def test_static_data_replaces_mock(client):
 def test_frontend_is_served(client):
     response = client.get("/")
     assert response.status_code == 200 and "DeveloperTangan" in response.text
+    # the browser must re-check frontend files, or it can pair a new index.html with a stale app.js
+    assert response.headers["cache-control"] == "no-cache"
+    assert client.get("/app.js").headers["cache-control"] == "no-cache"
 
 
 def test_analyze_validation(client):
