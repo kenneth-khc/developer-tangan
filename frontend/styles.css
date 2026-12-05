@@ -614,7 +614,6 @@ textarea:focus-visible, input:focus-visible, select:focus-visible { outline: 2px
   .req-sub { order: 3; margin-left: 0; flex-basis: 100%; }
   .chevron { margin-left: auto; }
   .form .pick { flex-wrap: wrap; }
-  .pick-meta { flex-basis: 100%; margin-left: 0; white-space: normal; justify-items: start; text-align: left; }
   .subtab { padding: 8px 6px; font-size: 13px; }
   .contribution-row { align-items: flex-start; flex-direction: column; }
   .contribution-actions { align-items: center; flex-direction: row; }
@@ -1046,7 +1045,8 @@ svg.coin path { fill: #fff6d8; stroke: #c98a0c; stroke-width: .8; stroke-linejoi
 .shop-empty { grid-column: 1 / -1; padding: 40px 20px; text-align: center; border: 1px dashed var(--border); border-radius: 12px; }
 .shop-empty p { margin: 0 0 6px; }
 
-.shop-filters { position: sticky; top: 84px; max-height: calc(100vh - 100px); overflow: auto; padding: 4px 0 4px 22px; border-left: 1px solid var(--border); }
+/* a white card, so the sticker background never shows through the filter names */
+.shop-filters { position: sticky; top: 84px; max-height: calc(100vh - 100px); overflow: auto; padding: 16px 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
 .shop-filters fieldset { margin: 0 0 18px; padding: 0; border: 0; }
 .shop-filters legend { margin-bottom: 8px; padding: 0; font-weight: 700; font-size: 15px; }
 .shop-check { display: flex; align-items: center; gap: 10px; margin: 0; padding: 6px 0; font-weight: 400; font-size: 14px; cursor: pointer; }
@@ -1202,27 +1202,25 @@ main:has(#view-analyze:not(.hidden)) { max-width: 1240px; }
 .pick:has(input:checked) { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
 .form .pick input { width: 17px; padding: 0; height: 17px; margin: 0; flex: none; accent-color: var(--accent); }
 .pick-main { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; font-size: 14px; }
-.pick-main .muted { flex-basis: 100%; }
-.pin { padding: 0 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 700; }
-.pick-meta { margin-left: auto; white-space: nowrap; }
+.pick-main > .muted { flex-basis: 100%; }
 .form-inline-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; }
 .job-reqs { margin-top: 14px; padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
 .job-reqs .chips { margin: 6px 0 0; }
 .job-reqs > p.muted { margin: 4px 0 0; }
 .req-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
 .req-chips li { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); font-size: 13px; line-height: 1.35; }
-.picker-ranked { margin: 12px 0 0; padding: 0; list-style: none; counter-reset: rank; }
-.picker-ranked li { counter-increment: rank; }
-.picker-ranked .pick::before { content: counter(rank); flex: none; width: 18px; color: var(--muted); font-size: 12px; font-weight: 700; text-align: right; }
+.picker-ranked { margin: 12px 0 0; padding: 0; list-style: none; }
 .picker-ranked .pick .platform-logo { width: 18px; height: 18px; flex: none; }
-.pick-meta { display: grid; justify-items: end; gap: 2px; }
 .fit-score { font-size: 15px; font-weight: 700; color: var(--text); }
-.fit-badge { padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 700; background: var(--border); color: var(--muted); }
-.fit-strong .fit-badge { background: var(--ok-soft); color: var(--ok); }
-.fit-some .fit-badge { background: var(--warn-soft); color: var(--warn); }
 .fit-strong .fit-score { color: var(--ok); }
 .fit-none { opacity: .75; }
 .pick-covers { flex-basis: 100%; color: var(--text); }
+/* the match level as plain coloured text at the row's right end */
+.pick-fit { margin-left: auto; flex: none; align-self: flex-start; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.fit-strong .pick-fit { color: var(--ok); }
+.fit-some .pick-fit { color: var(--warn); }
+.pick-related { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.related-pill { padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); color: var(--muted); font-size: 11.5px; line-height: 1.5; }
 
 /* Bound-platform evidence, the gap-closing plan and journeys */
 .practical-note { margin: 8px 0 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); line-height: 1.4; }
@@ -1338,6 +1336,11 @@ main:has(#view-analyze:not(.hidden)) { max-width: 1240px; }
 .profile-who { flex: 1; min-width: 180px; }
 .profile-who h2 { margin: 2px 0; }
 .profile-who p { margin: 0; }
+/* Rewards and Profile headings: the landing page's headline type (light Helvetica Neue, tight tracking) */
+.shop-head h2, .profile-who h2 { color: #343434; font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; font-weight: 300; line-height: 1; letter-spacing: -.045em; }
+.shop-head h2 { font-size: clamp(40px, 5vw, 56px); }
+.profile-who h2 { font-size: clamp(30px, 3.6vw, 40px); }
+:root[data-theme="dark"] .shop-head h2, :root[data-theme="dark"] .profile-who h2 { color: #e6edf3; }
 .profile-actions .btn.danger { margin-right: 0; }
 .profile-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 16px 0; }
 .profile-stat { display: grid; gap: 2px; margin: 0; padding: 14px 16px; color: var(--text); }
@@ -1563,3 +1566,114 @@ a.profile-stat:hover { border-color: var(--accent); text-decoration: none; }
 @media (max-width: 560px) {
   .secret-add { grid-template-columns: 1fr; }
 }
+
+/* Gap analysis: one colour per layer, so the nesting reads at a glance.
+   1 requirement: a stripe and, when open, a header tinted by its tier
+   2 sections: "What to address" in blue, Evidence in a slate panel
+   3 evidence rows: white cards with a stripe for how strong the evidence is
+   4 static analysis: violet */
+.req { --tier-c: var(--border); --tier-soft: var(--bg); padding: 0; overflow: hidden; border-left: 4px solid var(--tier-c); background: var(--card); }
+.req.tier-3 { --tier-c: var(--ok); --tier-soft: var(--ok-soft); }
+.req.tier-2 { --tier-c: var(--warn); --tier-soft: var(--warn-soft); }
+.req.tier-1 { --tier-c: var(--bad); --tier-soft: var(--bad-soft); }
+.req[open] { padding-bottom: 0; }
+.req > .req-head { padding: 14px; }
+.req[open] > .req-head { background: var(--tier-soft); border-bottom: 1px solid var(--border); }
+.req > .req-body { padding: 14px; border-top: 0; }
+.evidence-section > summary { background: #e8eef4; border-color: #d3dde7; }
+.evidence-section > .map-list { padding: 10px; background: #f2f6f9; border-color: #d3dde7; }
+.evidence-section > summary .map-label { color: #3d5a73; }
+.map-row { padding: 10px 12px; border: 1px solid var(--border); border-left: 3px solid var(--border); border-radius: 6px; background: var(--card); }
+.map-row.strength-direct { border-left-color: var(--ok); }
+.map-row.strength-medium { border-left-color: var(--warn); }
+.map-row.strength-thin { border-left-color: var(--bad); }
+.evidence-static summary { background: #f1f0fd; border-color: #dcd9fa; color: #5b5f7a; }
+.evidence-static summary .map-label { color: #6d5bd0; }
+.evidence-static[open] { padding-bottom: 8px; border: 1px solid #dcd9fa; border-radius: 6px; background: #f8f7fe; }
+.evidence-static[open] summary { border: 0; border-bottom: 1px solid #dcd9fa; }
+.evidence-static[open] pre.map-snippet { margin: 8px 8px 0; border-radius: 6px; }
+.evidence-static[open] .map-reasoning { margin: 6px 10px 0; }
+:root[data-theme="dark"] .evidence-section > summary { background: #1b2530; border-color: #2c3a47; }
+:root[data-theme="dark"] .evidence-section > .map-list { background: #111922; border-color: #2c3a47; }
+:root[data-theme="dark"] .evidence-section > summary .map-label { color: #9fb7cc; }
+:root[data-theme="dark"] .evidence-static summary { background: #221f3a; border-color: #37325e; color: #b4b0d6; }
+:root[data-theme="dark"] .evidence-static summary .map-label { color: #a99cf0; }
+:root[data-theme="dark"] .evidence-static[open] { background: #1a1830; border-color: #37325e; }
+:root[data-theme="dark"] .evidence-static[open] summary { border-bottom-color: #37325e; }
+
+/* Gap-closing plan and Opportunities: the same layering as the gap analysis.
+   1 group: a slate panel with a coloured stripe and a tinted header
+     (build journeys blue, competitions indigo, gaps without a route red, jobs teal, events blue, learning indigo)
+   2 cards: white on the panel, with a stripe for their state (journey progress, or job readiness)
+   3 inside a card: the tier moves sit on a light slate strip */
+.layer-panel { --layer-c: var(--accent); --layer-soft: var(--accent-soft); margin: 0 0 12px; padding: 12px; border: 1px solid #d3dde7; border-left: 4px solid var(--layer-c); border-radius: 8px; background: #f2f6f9; }
+.layer-panel > summary, .layer-panel > .layer-head { margin: -12px -12px 12px; padding: 9px 12px; border-bottom: 1px solid #d3dde7; background: var(--layer-soft); }
+.layer-panel > .layer-head { color: var(--text); }
+.layer-panel:not([open]) > summary { margin-bottom: -12px; border-bottom: 0; }
+.layer-panel > summary .section-label { color: var(--text); }
+.layer-panel .plan-note { margin: 0 0 10px; }
+.layer-build, .layer-events { --layer-c: var(--accent); --layer-soft: var(--accent-soft); }
+.layer-competition, .layer-learning { --layer-c: #6366f1; --layer-soft: #eef0fe; }
+.layer-gaps { --layer-c: var(--bad); --layer-soft: var(--bad-soft); }
+.layer-jobs { --layer-c: #0d9488; --layer-soft: #e6f6f4; }
+
+.layer-panel .item, .layer-panel .list-row { border: 1px solid var(--border); border-left: 3px solid var(--border); border-radius: 6px; background: var(--card); }
+.layer-panel .list { gap: 8px; }
+.layer-panel .list-row { padding: 10px 12px; }
+.layer-panel .list-row:last-child { border-bottom: 1px solid var(--border); }
+.layer-events .list-row { border-left-color: var(--accent); }
+.layer-learning .item { border-left-color: #6366f1; }
+.job-card.t3 { border-left-color: var(--ok); }
+.job-card.t2 { border-left-color: var(--warn); }
+.job-card.t1 { border-left-color: var(--bad); }
+.plan-card .impact-list { margin: 4px 0; padding: 6px 8px; border-radius: 6px; background: #f2f6f9; }
+.layer-gaps .plan-gaps li { border: 1px solid #fecaca; border-left: 3px solid var(--bad); background: var(--card); }
+
+:root[data-theme="dark"] .layer-panel { border-color: #2c3a47; background: #111922; }
+:root[data-theme="dark"] .layer-panel > summary, :root[data-theme="dark"] .layer-panel > .layer-head { border-bottom-color: #2c3a47; }
+:root[data-theme="dark"] .layer-competition, :root[data-theme="dark"] .layer-learning { --layer-c: #8b8ff5; --layer-soft: #23243f; }
+:root[data-theme="dark"] .layer-jobs { --layer-c: #2dd4bf; --layer-soft: #12302c; }
+:root[data-theme="dark"] .layer-learning .item { border-left-color: #8b8ff5; }
+:root[data-theme="dark"] .plan-card .impact-list { background: #111922; }
+:root[data-theme="dark"] .layer-gaps .plan-gaps li { border-color: #663135; border-left-color: var(--bad); }
+
+/* Gap-closing plan cards: the whole card is tinted (its group's colour until a journey starts, then amber in progress,
+   red failed, green passed), and it lifts a little on hover */
+.layer-panel .plan-card { --card-c: var(--layer-c); --card-soft: var(--layer-soft); border: 1px solid color-mix(in srgb, var(--card-c) 35%, transparent); background: var(--card-soft); transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
+.layer-panel .plan-card.in-progress { --card-c: var(--warn); --card-soft: var(--warn-soft); }
+.layer-panel .plan-card.failed { --card-c: var(--bad); --card-soft: var(--bad-soft); }
+.layer-panel .plan-card.closed { --card-c: var(--ok); --card-soft: var(--ok-soft); }
+.layer-panel .plan-card:hover, .layer-panel .plan-card:focus-within { transform: translateY(-4px); border-color: var(--card-c); box-shadow: 0 10px 22px -10px color-mix(in srgb, var(--card-c) 55%, transparent); }
+.layer-panel .plan-card .impact-list { background: color-mix(in srgb, var(--card) 70%, transparent); }
+@media (prefers-reduced-motion: reduce) {
+  .layer-panel .plan-card { transition: none; }
+  .layer-panel .plan-card:hover, .layer-panel .plan-card:focus-within { transform: none; }
+}
+/* Gap-closing plan: no coloured stripe down the left of its groups or rows; the tinted headers and cards carry the colour */
+.plan-group.layer-panel, .layer-gaps.layer-panel { border-left-width: 1px; border-left-color: #d3dde7; }
+.layer-gaps .plan-gaps li { border-left: 1px solid #fecaca; }
+:root[data-theme="dark"] .plan-group.layer-panel, :root[data-theme="dark"] .layer-gaps.layer-panel { border-left-color: #2c3a47; }
+:root[data-theme="dark"] .layer-gaps .plan-gaps li { border-left-color: #663135; }
+
+/* Opportunities: job cards flip over in place to show the posting and a link to it */
+.job-flip { perspective: 1200px; }
+.job-flip-inner { display: grid; height: 100%; transform-style: preserve-3d; transition: transform .55s cubic-bezier(.2, .7, .2, 1); }
+.job-flip:hover .job-flip-inner, .job-flip:focus-within .job-flip-inner { transform: rotateY(180deg); }
+.job-flip:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 8px; }
+.job-flip-hint { font-size: 12px; }
+.job-face { grid-area: 1 / 1; margin: 0; -webkit-backface-visibility: hidden; backface-visibility: hidden; }
+.job-back { transform: rotateY(180deg); }
+.job-back .item-meta { overflow-wrap: anywhere; }
+.job-back-text { max-height: 150px; overflow-y: auto; padding-right: 4px; font-size: 13px; }
+.job-back-text .job-text { margin-top: 4px; font-size: 13px; line-height: 1.5; }
+.job-back .item-foot { gap: 8px; }
+@media (prefers-reduced-motion: reduce) {
+  .job-flip-inner { transition: none; }
+}
+
+/* Opportunities: no coloured stripe down the left of its panels or cards */
+.layer-jobs.layer-panel, .layer-events.layer-panel, .layer-learning.layer-panel { border-left-width: 1px; border-left-color: #d3dde7; }
+.layer-jobs .item, .layer-events .list-row, .layer-learning .item { border-left: 1px solid var(--border); }
+:root[data-theme="dark"] .layer-jobs.layer-panel, :root[data-theme="dark"] .layer-events.layer-panel, :root[data-theme="dark"] .layer-learning.layer-panel { border-left-color: #2c3a47; }
+:root[data-theme="dark"] .layer-learning .item { border-left-color: var(--border); }
+

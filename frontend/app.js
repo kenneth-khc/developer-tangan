@@ -401,7 +401,7 @@ function evidenceHTML(item) {
   const strength = evidenceStrength(item);
   const pills = `<p class="strength-row"><span class="strength ${strength.level}">${STRENGTH_LABELS[strength.level]}</span>${strength.factors.map(([state, text]) => `<span class="factor ${state}">${escapeHTML(text)}</span>`).join("")}</p>`;
   const note = item.note ? `<p class="map-reasoning"><strong>What it shows:</strong> ${escapeHTML(item.note)}</p>` : "";
-  return `<li class="map-row"><div class="map-source"><span class="chip">${escapeHTML(tag)}</span>${label}</div>${snippet}${note}${pills}${analysis}</li>`;
+  return `<li class="map-row strength-${strength.level}"><div class="map-source"><span class="chip">${escapeHTML(tag)}</span>${label}</div>${snippet}${note}${pills}${analysis}</li>`;
 }
 
 // ---- Gap-closing plan: suggestions shaped by what your bound platforms can verify ----
@@ -515,7 +515,7 @@ function planCard(item) {
   const journey = journeyForItem(item.key);
   const platform = platformNamed(item.platform);
   const state = journey ? journeyBadge(journey) : "";
-  return `<article class="item plan-card${journey?.status === "closed" ? " closed" : ""}">
+  return `<article class="item plan-card${journey ? ` ${journey.status === "closed" ? "closed" : journey.status === "failed" ? "failed" : "in-progress"}` : ""}">
     <div class="plan-head"><span class="plan-platform">${platform ? platformLogo(platform) : ""}${escapeHTML(item.platform)}</span></div>
     <h3 class="item-title">${escapeHTML(item.title)}</h3>
     <p class="muted small">${escapeHTML(item.description)}</p>
@@ -525,8 +525,8 @@ function planCard(item) {
   </article>`;
 }
 
-function planSection(title, note, items, open = true) {
-  return `<details class="plan-group"${open ? " open" : ""}><summary><span class="section-label">${escapeHTML(title)}</span><span class="muted small">${items.length}</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+function planSection(title, note, items, open = true, kind = "build") {
+  return `<details class="plan-group layer-panel layer-${kind}"${open ? " open" : ""}><summary><span class="section-label">${escapeHTML(title)}</span><span class="muted small">${items.length}</span><span class="chevron" aria-hidden="true">⌄</span></summary>
     ${note ? `<p class="muted small plan-note">${note}</p>` : ""}<div class="grid">${clampHTML(items.map(planCard), 4, "suggestions")}</div></details>`;
 }
 
@@ -549,13 +549,13 @@ function renderPlan() {
     html += '<p class="muted small plan-note">Build-based journeys need a linked GitHub or GitLab account. <a href="#profile">Link one</a>.</p>';
   }
   if (competitionItems.length) {
-    html += planSection("Competitions", "Only competitions that keep submissions open, so your result can be read back.", competitionItems, !buildItems.length);
+    html += planSection("Competitions", "Only competitions that keep submissions open, so your result can be read back.", competitionItems, !buildItems.length, "competition");
   } else if (plan.competitionData && !plan.hasCompetition) {
     html += '<p class="muted small plan-note">Competitions appear when you link Kaggle or CTFtime. <a href="#profile">Link one</a>.</p>';
   }
   if (uncovered.length) {
     const reason = !plan.hasBuild ? "Needs a linked GitHub or GitLab account." : "No suggestion covers this yet.";
-    html += `<p class="section-label">Gaps still needing a route</p><ul class="plan-gaps">${uncovered.map((skill) => `<li><strong>${escapeHTML(skill.name)}</strong><span class="muted small">${escapeHTML(reason)}</span></li>`).join("")}</ul>`;
+    html += `<section class="layer-panel layer-gaps"><p class="section-label layer-head">Gaps still needing a route</p><ul class="plan-gaps">${uncovered.map((skill) => `<li><strong>${escapeHTML(skill.name)}</strong><span class="muted small">${escapeHTML(reason)}</span></li>`).join("")}</ul></section>`;
   }
   $("sub-projects").innerHTML = html;
 }
@@ -1189,7 +1189,7 @@ function requirementListHTML(result) {
     const cells = evidence.reduce((sum, item) => sum + staticCells(item).length, 0);
 
     const badge = raised ? `<span class="badge ${TIERS[tier].key}">${TIER_WORDS[tier]} · raised by journey</span>` : `<span class="badge ${TIERS[tier].key}">${TIERS[tier].label}</span>`;
-    return `<details class="req" data-skill="${escapeHTML(skill.name)}">
+    return `<details class="req tier-${tier}" data-skill="${escapeHTML(skill.name)}">
       <summary class="req-head"><span class="req-title"><span class="req-name">${escapeHTML(skill.name)}</span><span class="req-sub">${escapeHTML(skill.requirement)}</span></span>${badge}<span class="chevron" aria-hidden="true">⌄</span></summary>
       <div class="req-body">
         ${journey ? requirementJourneyHTML(journey) : ""}
@@ -1274,6 +1274,29 @@ function eventRows(items, limit = Infinity) {
   return clampHTML(items.map((event) => `<article class="list-row"><div class="left"><p class="item-title">${escapeHTML(event.title)}</p><p class="item-meta">${dateLabel(event.date)} · ${escapeHTML(event.state)} · ${escapeHTML(event.type)}</p>${chips([event.niche, event.price || "Free"])}</div><button class="btn small" data-event="${escapeHTML(event.id)}">Details</button></article>`), limit, "events");
 }
 
+// A job card that flips over on hover (or keyboard focus): the front is the summary, the back the posting and a link to it.
+function jobFlipCardHTML(job) {
+  const url = safeUrl(job.url);
+  const meta = [job.location, job.schedule, job.remote ? "Remote-friendly" : "", job.posted].filter(Boolean);
+  return `<article class="job-flip t${job.tier}" tabindex="0" aria-label="${escapeHTML(`${job.title} at ${job.company}`)}">
+    <div class="job-flip-inner">
+      <div class="item job-card job-face job-front t${job.tier}">
+        <span class="badge ${TIERS[job.tier].key}">${JOB_TIERS[job.tier]}</span>
+        <h3 class="item-title">${escapeHTML(job.title)}</h3>
+        <p class="item-meta">${escapeHTML(job.company)}</p>
+        <p class="item-meta">${escapeHTML(job.location)}</p>
+        <div class="item-foot"><span class="small">${escapeHTML(job.salary)}</span><span class="muted small job-flip-hint" aria-hidden="true">Hover for details</span></div>
+      </div>
+      <div class="item job-card job-face job-back t${job.tier}">
+        <h3 class="item-title">${escapeHTML(job.title)}</h3>
+        <p class="item-meta"><strong>${escapeHTML(job.company)}</strong>${meta.length ? ` · ${meta.map(escapeHTML).join(" · ")}` : ""}</p>
+        <div class="job-back-text">${formatJobText(job.description)}</div>
+        <div class="item-foot">${url ? `<a class="btn small primary" href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">View job posting ↗</a>` : '<span class="muted small">No link to this posting</span>'}</div>
+      </div>
+    </div>
+  </article>`;
+}
+
 // Jobs and events follow the "Near" filter in the Opportunities card.
 function renderJobs() {
   if (!assessment) return;
@@ -1281,7 +1304,7 @@ function renderJobs() {
   const near = (job) => state === "all" || new RegExp(`${state}|remote`, "i").test(job.location || "") || job.remote;
   const jobs = assessment.jobs.map((job, index) => ({ job, index })).filter(({ job }) => near(job));
   $("jobList").innerHTML = jobs.length
-    ? clampHTML(jobs.map(({ job, index }) => `<article class="item"><span class="badge ${TIERS[job.tier].key}">${JOB_TIERS[job.tier]}</span><h3 class="item-title">${escapeHTML(job.title)}</h3><p class="item-meta">${escapeHTML(job.company)}</p><p class="item-meta">${escapeHTML(job.location)}</p><div class="item-foot"><span class="small">${escapeHTML(job.salary)}</span><button class="btn small" data-job="${index}">Details</button></div></article>`), 4, "jobs")
+    ? clampHTML(jobs.map(({ job }) => jobFlipCardHTML(job)), 4, "jobs")
     : assessment.jobs.length
       ? `<p class="empty">No matching jobs near ${escapeHTML(state)}. Try another location.</p>`
       : '<p class="empty">No live job postings right now. See the notes above.</p>';
@@ -1296,7 +1319,7 @@ function renderUpskilling() {
   if (!assessment) return;
   const state = $("analysisLocation").value;
   const matching = publicEvents().filter((event) => (event.niche === assessment.niche || event.niche === "Cloud / DevOps") && (state === "all" || event.state === state || event.state === "Online"));
-  $("sub-events").innerHTML = `<p class="section-label">Events ${state === "all" ? "across Malaysia" : `near ${escapeHTML(state)}`}</p><div class="list">${eventRows(matching, 4)}</div><p class="section-label">Online learning</p><div class="grid">${clampHTML(assessment.resources.map((resource, index) => `<article class="item"><p class="eyebrow">${escapeHTML(resource.type)}</p><h3 class="item-title">${escapeHTML(resource.title)}</h3><p class="muted small">${escapeHTML(resource.description)}</p><div class="item-foot"><span class="muted">${escapeHTML(resource.duration)}</span><button class="btn small" data-resource="${index}">View path</button></div></article>`), 4, "courses")}</div>`;
+  $("sub-events").innerHTML = `<section class="layer-panel layer-events"><p class="section-label layer-head">Events ${state === "all" ? "across Malaysia" : `near ${escapeHTML(state)}`}</p><div class="list">${eventRows(matching, 4)}</div></section><section class="layer-panel layer-learning"><p class="section-label layer-head">Online learning</p><div class="grid">${clampHTML(assessment.resources.map((resource, index) => `<article class="item"><p class="eyebrow">${escapeHTML(resource.type)}</p><h3 class="item-title">${escapeHTML(resource.title)}</h3><p class="muted small">${escapeHTML(resource.description)}</p><div class="item-foot"><span class="muted">${escapeHTML(resource.duration)}</span><button class="btn small" data-resource="${index}">View path</button></div></article>`), 4, "courses")}</div></section>`;
 }
 
 let exploreScene;
@@ -1792,7 +1815,7 @@ function renderPicker(checks) {
     const flags = item.fork
       ? '<span class="pick-flag bad">Fork: can\'t count as your work</span>'
       : item.commits === 1 ? '<span class="pick-flag warn">1 commit: weak evidence</span>' : "";
-    return `<li><label class="pick fit-${item.fork ? "none" : fit.key}${item.fork ? " is-fork" : ""}"><input type="checkbox" data-pick="${escapeHTML(key)}" ${pickedProjects.has(key) ? "checked" : ""} ${item.fork ? "disabled" : ""} />${platformLogo(check.platform)}<span class="pick-main"><strong>${escapeHTML(item.name)}</strong>${item.fork ? "" : `<span class="fit-badge">${fit.label}</span>`}${item.pinned ? '<span class="pin">Pinned</span>' : ""}${flags}<span class="muted small">${escapeHTML(item.description)}</span>${covers.length ? `<span class="pick-covers small">Shows: ${covers.map(escapeHTML).join(", ")}</span>` : ""}${related.length ? `<span class="pick-covers muted small">Related: ${related.map(escapeHTML).join(", ")}</span>` : ""}</span><span class="pick-meta muted small">${escapeHTML(check.platform.name)} · ${escapeHTML(item.language)}${item.commits ? ` · ${item.commits} commit${item.commits === 1 ? "" : "s"}` : ""}${item.stars ? ` · ★ ${item.stars}` : ""}</span></label></li>`;
+    return `<li><label class="pick fit-${item.fork ? "none" : fit.key}${item.fork ? " is-fork" : ""}"><input type="checkbox" data-pick="${escapeHTML(key)}" ${pickedProjects.has(key) ? "checked" : ""} ${item.fork ? "disabled" : ""} />${platformLogo(check.platform)}<span class="pick-main"><strong>${escapeHTML(item.name)}</strong>${flags}<span class="muted small">${escapeHTML(item.description)}</span>${covers.length ? `<span class="pick-covers small">Shows: ${covers.map(escapeHTML).join(", ")}</span>` : ""}${related.length ? `<span class="pick-covers pick-related small"><span class="muted">Related:</span>${related.map((name) => `<span class="related-pill">${escapeHTML(name)}</span>`).join("")}</span>` : ""}</span>${item.fork ? "" : `<span class="pick-fit small">${fit.label}</span>`}</label></li>`;
   }).join("");
   $("pickerCount").textContent = `${picked} of ${ranked.length} selected`;
 }
