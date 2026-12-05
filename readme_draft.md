@@ -48,7 +48,7 @@ go into more detail, this document links to them.
 | `frontend/` | **Current** | The web app (React + Vite + Tailwind + shadcn/ui + Magic UI). Deployed as the static site. |
 | `render.yaml` | **Current** | Render Blueprint that deploys both services. |
 | `map-demo/` | Tool | Offline Malaysia map generator (`map.py`, needs shapely) and a standalone demo. Synthetic data. |
-| `idea.txt`, `slide_ok.html` | Stale | Original spec and pitch deck. They describe a local Ollama model, which is no longer used. |
+| `docs/idea.txt`, `docs/summary.txt`, `docs/slide_ok.html` | Stale | Original spec, an old summary and the pitch deck. They describe a local Ollama model, which is no longer used. |
 | `CLAUDE.md`, `README.md` (root) | Stale | Describe the old Ollama backend. `backend/CLAUDE.md` is the accurate guide. |
 | `backend/app/api.py` | Unused | An older copy of the `/api` routes; `main.py` doesn't include it (the live routes are in `web.py`). |
 
@@ -393,7 +393,7 @@ All settings are optional. The full list is in `backend/.env.example`.
 | Explore's figures are samples, not totals. Demand counts the postings fetched (12 searches per refresh). Supply counts GitHub accounts whose profile location names a Malaysian state, by main language, so cybersecurity can't be measured. | Keep saying so on the map, and add sources as quotas allow. |
 | Contribute (login, submissions, rewards) is mocked in the browser. | Connect it to `/api/auth/*` and add submission endpoints. |
 | The free model tiers have per-minute and daily limits. | The cache and provider fallback absorb most of it; paid tiers if usage grows. |
-| The root `README.md`, root `CLAUDE.md`, `idea.txt`, slides and `backend/app/api.py` are out of date. | Replace the root README with this document and retire or update the rest. |
+| The root `README.md`, root `CLAUDE.md`, `docs/idea.txt`, slides and `backend/app/api.py` are out of date. | Replace the root README with this document and retire or update the rest. |
 
 ---
 

@@ -11,7 +11,7 @@ The **DeveloperTangan backend** (the final demo backend; it replaces the old Oll
 
 Both use the same parsers (`app/parsers/`) and the same model chains (`app/llm/`, chosen by `LLM_PROVIDERS`).
 
-**Pitch wording:** "free-tier cloud models (Groq, Cloudflare Workers AI, OpenRouter) with automatic fallback, and a rule-based matcher if they're all unavailable; your name and contact details are never sent to a model." Not "a local LLM" or Ollama: the root `CLAUDE.md`, `idea.txt` and the slides still say that and are stale.
+**Pitch wording:** "free-tier cloud models (Groq, Cloudflare Workers AI, OpenRouter) with automatic fallback, and a rule-based matcher if they're all unavailable; your name and contact details are never sent to a model." Not "a local LLM" or Ollama: the root `CLAUDE.md`, `docs/idea.txt` and the slides still say that and are stale.
 
 ## Run / test
 
