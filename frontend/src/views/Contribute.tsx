@@ -68,7 +68,7 @@ export function Contribute() {
         <section aria-labelledby="dashName" className="grid max-w-lg gap-4">
           <p id="dashName" className="text-muted-foreground">{session.name}, {level.name}</p>
           <p className="flex items-end gap-3">
-            <span ref={pointsRef}><NumberTicker value={session.points} onComplete={() => celebrate(pointsRef.current)} className="font-heading text-8xl leading-none font-light tracking-[-.055em] sm:text-9xl" /></span>
+            <span ref={pointsRef}><NumberTicker value={session.points} onComplete={() => celebrate(pointsRef.current)} className="font-heading text-8xl leading-none font-semibold tracking-[-.055em] sm:text-9xl" /></span>
             <span className="pb-3 text-xl font-medium text-cyan-700 dark:text-[#58a6ff]">points</span>
           </p>
           <p className="text-sm">

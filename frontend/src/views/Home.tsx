@@ -67,7 +67,7 @@ export function Home({ theme }: { theme: "light" | "dark" }) {
               blur softens its edge without smearing the stickers it covers */}
           <div aria-hidden className="absolute -inset-x-10 -inset-y-8 rounded-[48px] bg-background blur-lg" />
           <BlurFade delay={0.05}>
-            <h1 className="mx-auto mb-6 max-w-[570px] font-heading text-[clamp(56px,13vw,84px)] leading-[.94] font-light tracking-[-.055em] whitespace-nowrap text-[#343434] md:text-[clamp(58px,7.4vw,88px)] dark:text-[#e6edf3]">
+            <h1 className="mx-auto mb-6 max-w-[570px] font-heading text-[clamp(56px,13vw,84px)] leading-[.94] font-semibold tracking-[-.055em] whitespace-nowrap text-[#343434] md:text-[clamp(58px,7.4vw,88px)] dark:text-[#e6edf3]">
               Make your
               <br />
               skills go

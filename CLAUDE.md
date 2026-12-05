@@ -92,7 +92,7 @@ Free services sleep after 15 minutes: open `/api/health` a few minutes before a 
   - Confirmations use `confirmAction()` from `src/components/confirm.tsx`, never `window.confirm`.
 - **Typography:**
   - Body text is DM Sans.
-  - Every title (headings, card and dialog titles) uses the landing headline's style: Helvetica Neue, light,
+  - Every title (headings, card and dialog titles) uses the landing headline's style: Helvetica Neue, semibold (600),
     letter spacing −0.055em, line height 0.94, `#343434` (`#e6edf3` in dark mode). Only the size differs. The rule
     is in `src/index.css`.
   - Mark a title `data-plain` to opt out (the confirm dialog does).

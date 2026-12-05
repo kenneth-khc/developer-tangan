@@ -304,7 +304,7 @@ export function Analyze() {
                   maxLength={80}
                   value={activeItem.name}
                   onChange={(e) => update(() => void (activeItem.name = e.target.value || activeItem.result.title))}
-                  className="w-full min-w-0 rounded-md bg-transparent px-1 font-heading text-2xl leading-[.94] font-light tracking-[-.055em] text-[#343434] outline-none dark:text-[#e6edf3] hover:bg-muted/60 focus:bg-muted/60"
+                  className="w-full min-w-0 rounded-md bg-transparent px-1 font-heading text-2xl leading-[.94] font-semibold tracking-[-.055em] text-[#343434] outline-none dark:text-[#e6edf3] hover:bg-muted/60 focus:bg-muted/60"
                 />
                 <p className="px-1 text-xs text-muted-foreground">
                   {[`Saved ${dateTime(activeItem.updated)}`, activeItem.resumeName ? `Resume: ${activeItem.resumeName}` : ""].filter(Boolean).join(" · ")}
@@ -527,7 +527,7 @@ function Dock({ session, activeId, running, open, onToggle, onNew, onOpen }: {
           >
             <Avatar name={session ? initials(session.name) : "?"} className="size-9 text-sm" />
             <span className="grid min-w-0 flex-1 grid-cols-1">
-              <strong className="truncate font-heading text-lg leading-tight font-light tracking-[-.055em] text-[#343434] dark:text-[#e6edf3]">{session ? session.name : "Log in"}</strong>
+              <strong className="truncate font-heading text-lg leading-tight font-semibold tracking-[-.055em] text-[#343434] dark:text-[#e6edf3]">{session ? session.name : "Log in"}</strong>
               <span className="truncate text-xs text-muted-foreground">{session ? session.email : "to save your sessions"}</span>
             </span>
             <ChevronRight className="size-4 text-muted-foreground" />
