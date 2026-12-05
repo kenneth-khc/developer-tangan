@@ -1,0 +1,49 @@
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant UI as React UI + API client
+  participant API as FastAPI
+  participant DB as SQLite
+  participant PLAT as Platform adapters
+  participant LLM as LLM provider router
+  participant DATA as Explore data sources
+
+  Note over UI,API: UI requests use /api&#59; programmatic clients use /v1
+
+  U->>UI: Sign in with email and password
+  UI->>API: Submit credentials
+  Note right of API: Account auth API
+  API->>DB: Look up account and establish session
+  DB-->>API: Account and session result
+  API-->>UI: Bearer session token
+
+  alt Upskill analysis
+    U->>UI: Request profile analysis
+    UI->>API: Submit analysis request with bearer token
+    Note right of API: Upskill workflow
+    API->>DB: Read profile links and existing analysis
+    DB-->>API: Stored profile data
+    API->>PLAT: Retrieve linked platform profiles
+    PLAT->>DB: Persist collected profile data
+    PLAT-->>API: Profile data
+    API->>LLM: Request analysis using profile context
+    Note right of LLM: Development&#59; free provider chain&#10;Production target&#59; Qoder
+    LLM-->>API: Generated analysis
+    API->>DB: Save analysis
+    API-->>UI: Analysis result
+    UI-->>U: Display Upskill results
+  else Explore data
+    U->>UI: Open Explore
+    UI->>API: Request Explore data
+    Note right of API: Explore API and refresh workflow
+    API->>DB: Read caches and snapshots
+    DB-->>API: Available stored data
+    opt Data refresh required
+      API->>DATA: Fetch jobs and supply data
+      Note right of DATA: SerpAPI Google Jobs&#10;GitHub API + OpenDOSM
+      DATA-->>API: Refreshed data
+      API->>DB: Save caches and snapshots
+    end
+    API-->>UI: Explore results
+    UI-->>U: Display Explore data
+  end

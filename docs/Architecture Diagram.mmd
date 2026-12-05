@@ -1,0 +1,32 @@
+---
+config:
+  layout: fixed
+---
+flowchart LR
+    U["User"] --> UI["React website"]
+    API["FastAPI backend"] --> JOBS["SerpAPI<br>Google Jobs"] & DB[("SQLite")] & n2["Platform APIs (GitHub/GitLab/Codeforces)"] & n1["LLM Router"]
+    UP["Upskill"] --> API
+    UI --> UP & CO["Contribute"] & EX["Explore"]
+    CO --> API
+    RENDER["Render"] --> UI & API
+    EX --> API
+
+    n2@{ shape: proc}
+    n1@{ shape: proc}
+     U:::userNode
+     UI:::uiNode
+     API:::apiNode
+     JOBS:::extNode
+     DB:::dataNode
+     n2:::extNode
+     n1:::extNode
+     UP:::uiNode
+     CO:::uiNode
+     EX:::uiNode
+     RENDER:::deployNode
+    classDef userNode stroke:#38bdf8,fill:#f0f9ff
+    classDef uiNode stroke:#a78bfa,fill:#f5f3ff
+    classDef apiNode stroke:#3b82f6,fill:#eff6ff,stroke-width:2.5px
+    classDef dataNode stroke:#2dd4bf,fill:#f0fdfa
+    classDef extNode stroke:#fb923c,fill:#fff7ed
+    classDef deployNode stroke:#a3e635,fill:#f7fee7
