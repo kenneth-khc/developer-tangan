@@ -38,7 +38,7 @@ allowance needs a billing account with a card. Hugging Face Docker Spaces now ne
 ## Deploy on Render (free)
 
 The repository's root `render.yaml` deploys the DeveloperTangan demo as two free services: this backend
-(`developer-tangan-api`) and the `ui-preview` frontend as a static site (`developer-tangan-web`).
+(`developer-tangan-api`) and the `ui-preview` frontend as a static site (`developer-tangan`).
 
 1. Push this repository to GitHub (the `.env` file is git-ignored; never commit keys).
 2. In Render: **New → Blueprint**, pick the repository. Render reads `render.yaml`: a free Python web
@@ -52,10 +52,19 @@ The repository's root `render.yaml` deploys the DeveloperTangan demo as two free
    - `OPENROUTER_API_KEY`: openrouter.ai → Keys (its `:free` models).
    - `SERPAPI_KEY`: serpapi.com (free plan). `DATA_SOURCE` is `demo` in the blueprint: set it to `live` (or
      empty) to show live postings.
-   - `CORS_ORIGINS` (API) and `VITE_API_BASE` (web): each other's URLs, shown in the dashboard after the first
-     deploy. Redeploy the web site after setting `VITE_API_BASE`: it is built into the page.
+   - The Blueprint sets `CORS_ORIGINS=https://developer-tangan.onrender.com` and builds the frontend with
+     `VITE_API_BASE=https://developer-tangan-api.onrender.com`, so the two services connect on the first deploy.
+     If you rename either service or add a custom domain, update both values in `render.yaml` and redeploy both.
 4. Open the web site. The API's `/api/health` shows the models per pipeline step (`llm.providers`) and
    configuration problems; `/health` shows the same for `/v1` AI mode.
+
+Because the Blueprint is already connected to `main`, commit and push `render.yaml` to `main`. With Blueprint
+Auto Sync enabled, Render syncs the changed service definitions and starts their deploys; if Auto Sync is off,
+open the Blueprint in Render and choose **Manual Sync**, review the planned changes, and apply them. Since the
+static site's name changed from `developer-tangan-web` to `developer-tangan`, Render may create the renamed
+service as a new resource while leaving the old one in place. Check `https://developer-tangan.onrender.com` and
+`https://developer-tangan-api.onrender.com/api/health`; remove the old web service from Render only after the new
+site is serving correctly.
 
 **Before a demo:** free services sleep after 15 idle minutes, and the frontend gives the backend only 3 seconds
 before switching to its offline sample mode. Open `https://<api>.onrender.com/api/health` a few minutes before

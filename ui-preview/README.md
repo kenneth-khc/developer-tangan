@@ -13,8 +13,9 @@ cd backend && .venv/bin/uvicorn app.main:app --reload   # see backend/README.md
 - **Backend optional.** Vite proxies `/api` to `localhost:8000`. If it doesn't answer, the page uses the bundled
   seed data (`src/data/static.json`, a copy of `backend/app/seed/static.json`) and says it's running offline.
   Platform logos are bundled in `public/assets/platforms/`.
-- **Hosted separately** (e.g. the Render static site in `render.yaml`): build with `VITE_API_BASE=<backend URL>`, and
-  set `CORS_ORIGINS` on the backend to this site's URL.
+- **Render deployment:** the root `render.yaml` builds this directory as the `developer-tangan` static site and
+  runs the FastAPI service from `backend/` as `developer-tangan-api`. It sets `VITE_API_BASE` and `CORS_ORIGINS`
+  to the two default Render URLs, so the frontend calls the backend after the Blueprint deploy completes.
 - **Live API** in the top bar picks where analyses run. It's on by default when the backend answers, remembers your
   choice, and re-checks the backend when switched on. With it on, **Try an example** and **Analyze my fit** call
   the backend (which uses free cloud models; see `backend/DEPLOY.md`). With it off, they run a sample

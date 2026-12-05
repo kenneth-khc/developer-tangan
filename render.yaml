@@ -1,8 +1,8 @@
 # Render Blueprint (New → Blueprint): the DeveloperTangan demo, as two free services.
 #   developer-tangan-api  backend (FastAPI): /api for the frontend, /v1 for programs
-#   developer-tangan-web  ui-preview (React + Vite), a static site that calls the API at VITE_API_BASE
-# After the first deploy, set CORS_ORIGINS on the API to the web URL and VITE_API_BASE on the web to the API URL
-# (both shown in the Render dashboard), then redeploy the web site so the URL is built in.
+#   developer-tangan  ui-preview (React + Vite), a static site that calls the API at VITE_API_BASE
+# The service names define their default Render URLs; keep these values in sync if you rename either service
+# or attach a custom domain. VITE_API_BASE is baked into the static bundle during the build.
 # Free web services sleep after 15 min idle: open the API's /api/health a few minutes before a demo.
 services:
   - type: web
@@ -32,15 +32,15 @@ services:
         sync: false
       - key: KAGGLE_API_TOKEN
         sync: false
-      - key: CORS_ORIGINS  # the web site's URL, e.g. https://developer-tangan-web.onrender.com
-        sync: false
+      - key: CORS_ORIGINS
+        value: https://developer-tangan.onrender.com
       - key: DB_PATH
         value: /tmp/developer_tangan.db
       - key: SESSION_TTL_HOURS
         value: "6"
 
   - type: web
-    name: developer-tangan-web
+    name: developer-tangan
     runtime: static
     rootDir: ui-preview
     buildCommand: npm ci && npm run build
@@ -50,5 +50,5 @@ services:
         source: /*
         destination: /index.html
     envVars:
-      - key: VITE_API_BASE  # the API's URL, e.g. https://developer-tangan-api.onrender.com
-        sync: false
+      - key: VITE_API_BASE
+        value: https://developer-tangan-api.onrender.com
