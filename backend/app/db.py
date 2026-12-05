@@ -40,6 +40,8 @@ CREATE TABLE IF NOT EXISTS user_links (
     user_id TEXT NOT NULL, url TEXT NOT NULL, platform TEXT NOT NULL, added_at REAL NOT NULL,
     last_used_at REAL NOT NULL, PRIMARY KEY (user_id, url)
 );
+CREATE TABLE IF NOT EXISTS market (id INTEGER PRIMARY KEY CHECK (id = 1), payload TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS supply (id INTEGER PRIMARY KEY CHECK (id = 1), payload TEXT NOT NULL);
 """
 
 
@@ -136,6 +138,25 @@ class Database:
             "INSERT OR REPLACE INTO job_cache (key, fetched_at, payload) VALUES (?, ?, ?)",
             (key, time.time(), json.dumps(payload)),
         )
+
+    def recent_job_cache(self, max_age_seconds: float) -> list[Any]:
+        rows = self.query("SELECT payload FROM job_cache WHERE fetched_at > ?", (time.time() - max_age_seconds,))
+        return [json.loads(row["payload"]) for row in rows]
+
+    # Explore-map snapshots (latest only): live demand (market) and talent supply
+    def get_market(self) -> dict | None:
+        rows = self.query("SELECT payload FROM market WHERE id = 1")
+        return json.loads(rows[0]["payload"]) if rows else None
+
+    def set_market(self, snapshot: dict) -> None:
+        self.execute("INSERT OR REPLACE INTO market (id, payload) VALUES (1, ?)", (json.dumps(snapshot),))
+
+    def get_supply(self) -> dict | None:
+        rows = self.query("SELECT payload FROM supply WHERE id = 1")
+        return json.loads(rows[0]["payload"]) if rows else None
+
+    def set_supply(self, snapshot: dict) -> None:
+        self.execute("INSERT OR REPLACE INTO supply (id, payload) VALUES (1, ?)", (json.dumps(snapshot),))
 
     # LLM response cache
     def get_llm_cache(self, key: str, max_age_seconds: float) -> Any:

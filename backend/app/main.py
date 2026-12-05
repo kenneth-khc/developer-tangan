@@ -141,11 +141,14 @@ async def lifespan(app: FastAPI):
         app.state.services, app.state.settings, app.state.db, app.state.llm = services, settings, db, llm
         app.state.pipeline = Pipeline(db, settings, llm, client, services)
         app.state.tasks = set()
+        # the Explore map's background refreshes (/api/market, /api/supply)
+        app.state.client, app.state.market_task, app.state.supply_task = client, None, None
         try:
             yield
         finally:
-            for task in app.state.tasks:
-                task.cancel()
+            for task in [*app.state.tasks, app.state.market_task, app.state.supply_task]:
+                if task:
+                    task.cancel()
             db.close()
 
 

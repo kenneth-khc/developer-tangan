@@ -33,17 +33,19 @@ cd ../ui-preview && npm install && npm run dev   # → http://localhost:5173, Vi
 ```
 app/main.py         lifespan (settings, SQLite, seed, shared httpx client, LLM, Pipeline), /v1 routes, build_profile,
                     error handlers: {"detail"} on /api, {"error": {...}} on /v1
-app/web.py          the /api router: health, static, analyze (202) and analyze/{id} (polling)
+app/web.py          the /api router: health, static, analyze (202) and analyze/{id} (polling), market and supply (+ refresh)
 app/auth.py         /api/auth/* and /api/me*: email + password accounts, bearer tokens, saved profile links
 app/config.py       pydantic-settings for /api (SERPAPI_*, DATA_SOURCE, DB_PATH, CORS_ORIGINS, ...); load_env() reads .env
 app/db.py           SQLite: static_data, analyses, documents, chunks, job_cache, llm_cache (purged after SESSION_TTL_HOURS);
-                    users, auth_tokens, user_links (not purged; tokens expire after AUTH_TOKEN_HOURS)
+                    users, auth_tokens, user_links (not purged; tokens expire after AUTH_TOKEN_HOURS);
+                    market and supply (the Explore map's latest snapshots, kept until the next refresh)
 app/seed/           static.json (platforms, niches, events, resources, demo jobs, ...) + seed.py (re-seeds on change)
 app/pipeline/       pipeline.py (stages + grounding rules), documents.py (parser output → RAG documents),
                     rules_fallback.py (FitReport → /api result), prompts.py, llm_schemas.py, result.py (the /api contract)
 app/rag/            bm25.py (Lucene-style IDF), chunker.py
 app/scrapers/       registry.py (route_urls, blocklist, retired platforms), leetcode.py, generic.py (trafilatura, SSRF-safe)
 app/jobs/           serpapi.py (Google Jobs, cached, clean_description), demo.py (seeded postings), niche.py
+                    market.py (Explore demand snapshot); app/supply/ (Explore supply: github.py, opendosm.py)
 app/llm/            client.py (LLM.structured for /api, SQLite cache), chain.py (LangChain with_fallbacks + cooldowns),
                     openai_compat.py (ChatOpenAI transport), config.py (LLM_PROVIDERS presets, per-step chains), mock.py
 app/models.py       /v1 shapes (FitReport, Profile, ...); app/job.py, scoring.py, narrative.py, skills.py: the rules engine
@@ -67,6 +69,10 @@ tests/              conftest.py: canned HTTP router, FakeLLM, mock_github(respx_
 | `GET /api/me` | Bearer | `{user, links: [{url, platform, added_at, last_used_at}]}` |
 | `GET /api/me/links` | Bearer | `{links: [...]}`, most recently used first |
 | `PUT /api/me/links` | Bearer, JSON `{links: [url, ...]}` (max 20; replaces the list, `[]` clears it) | `{links: [...]}`; 422 for a non-link or LinkedIn/Indeed/JobStreet |
+| `GET /api/market` | | Explore map demand: `{status: ready\|refreshing\|empty\|disabled, message, refreshed_at, refresh_days, searches_used, warnings[], niches[], postings[]}`; each posting is a `Posting` plus `key`, `niche`, `state` (null if it only says "Malaysia" or is remote) and `source` (`map`\|`analysis`) |
+| `POST /api/market/refresh` | | `202`; at most once an hour (`429`), `400` without `SERPAPI_KEY` or with `DATA_SOURCE=demo` |
+| `GET /api/supply` | | Explore map supply: `{status: ready\|refreshing\|empty, message, refreshed_at, refresh_days, progress, warnings[], niche_languages, github, workforce}` |
+| `POST /api/supply/refresh` | | `202`; at most once an hour (`429`) |
 
 - **Inputs.** You need at least one link or a resume.
 - **Links.** Routed on the server (`route_urls`): GitHub, GitLab, Stack Overflow, Codeforces, Hugging Face and Kaggle go to the parsers, LeetCode to its GraphQL scraper, and any other host to the generic page reader (CTFtime, itch.io, Credly, Devpost, personal sites).
@@ -121,6 +127,13 @@ tests/              conftest.py: canned HTTP router, FakeLLM, mock_github(respx_
 - Tier mapping: strong → 3, moderate → 2, weak/missing → 1. Projects come from the narrative's next steps.
 - A warning says the rule-based matcher was used.
 - If only projects or job ranking fail, projects fall back to the rules ones, and jobs get tier 2 before the caps.
+
+### Explore map: live demand and supply
+
+Both are snapshots refreshed in the background: a `GET` starts a refresh when its snapshot is older than `MARKET_REFRESH_DAYS` / `SUPPLY_REFRESH_DAYS` (7) or missing, answers `status: "refreshing"`, and the frontend polls. The refresh buttons (`POST …/refresh`) are limited to one an hour.
+
+- **Demand** (`app/jobs/market.py`, ported from the old backend): one SerpAPI search per niche per page (`MARKET_PAGES_PER_NICHE` 2 × 6 niches = 12 searches a refresh). Postings that Analyze runs already fetched (`job_cache`) are merged in for free. Each posting gets a niche (from its query, or `classify_niche` for Analyze postings) and a state from its location text (`classify_state`). A failed refresh never replaces a good snapshot. No `SERPAPI_KEY`, or `DATA_SOURCE=demo` (the free Render deploy, whose `/tmp` database is wiped on every restart): `status: "disabled"` and no searches.
+- **Supply** (`app/supply/`): GitHub user search counts per state and niche (`github.py`: location terms per state, niches via `language:`; Cybersecurity has no language signal, so it is `null`, never 0) plus OpenDOSM workforce figures as context (`opendosm.py`, data.gov.my, no key). About 216 searches a refresh, paced on GitHub's rate-limit headers: ~7 min with `GITHUB_TOKEN`, ~22 without. A refresh that stops early keeps the last complete counts and is retried after an hour. It is a proxy for developers who show their work publicly, not a census.
 
 ### Jobs: demo or live
 

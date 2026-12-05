@@ -32,6 +32,12 @@ class Settings(BaseSettings):
     job_cache_hours: float = 24.0
     data_source: Literal["demo", "live"] | None = None
 
+    # Explore map: live demand (SerpAPI, MARKET_PAGES_PER_NICHE x 6 niches searches per refresh) and talent supply
+    # (GitHub developer counts + OpenDOSM workforce), each refreshed in the background at most every *_REFRESH_DAYS
+    market_pages_per_niche: int = 2
+    market_refresh_days: float = 7.0
+    supply_refresh_days: float = 7.0
+
     # Kaggle official API: either the newer single token or the legacy username + key pair
     kaggle_api_token: str | None = None
     kaggle_username: str | None = None
