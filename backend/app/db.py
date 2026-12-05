@@ -30,6 +30,16 @@ CREATE TABLE IF NOT EXISTS chunks (
 CREATE TABLE IF NOT EXISTS job_cache (key TEXT PRIMARY KEY, fetched_at REAL NOT NULL, payload TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS documents_session ON documents(session_id);
 CREATE TABLE IF NOT EXISTS llm_cache (key TEXT PRIMARY KEY, created_at REAL NOT NULL, payload TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT, password_hash TEXT NOT NULL, created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS auth_tokens (
+    token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at REAL NOT NULL, expires_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS user_links (
+    user_id TEXT NOT NULL, url TEXT NOT NULL, platform TEXT NOT NULL, added_at REAL NOT NULL,
+    last_used_at REAL NOT NULL, PRIMARY KEY (user_id, url)
+);
 """
 
 
@@ -140,7 +150,78 @@ class Database:
             (key, time.time(), json.dumps(payload)),
         )
 
+    # Accounts (app/auth.py). All account SQL is here, so moving accounts to a hosted database (to outlive Render
+    # restarts) only changes this block. Users and links are not purged by SESSION_TTL_HOURS; tokens expire.
+    def create_user(self, user_id: str, email: str, name: str | None, password_hash: str) -> bool:
+        """False when the email is already taken."""
+        try:
+            self.execute(
+                "INSERT INTO users (id, email, name, password_hash, created_at) VALUES (?, ?, ?, ?, ?)",
+                (user_id, email, name, password_hash, time.time()),
+            )
+        except sqlite3.IntegrityError:
+            return False
+        return True
+
+    def get_user_by_email(self, email: str) -> dict[str, Any] | None:
+        rows = self.query("SELECT * FROM users WHERE email = ?", (email,))
+        return dict(rows[0]) if rows else None
+
+    def add_token(self, token_hash: str, user_id: str, ttl_hours: float) -> None:
+        now = time.time()
+        self.execute(
+            "INSERT INTO auth_tokens (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+            (token_hash, user_id, now, now + ttl_hours * 3600),
+        )
+
+    def user_for_token(self, token_hash: str) -> dict[str, Any] | None:
+        rows = self.query(
+            "SELECT users.* FROM auth_tokens JOIN users ON users.id = auth_tokens.user_id "
+            "WHERE auth_tokens.token_hash = ? AND auth_tokens.expires_at > ?",
+            (token_hash, time.time()),
+        )
+        return dict(rows[0]) if rows else None
+
+    def delete_token(self, token_hash: str) -> None:
+        self.execute("DELETE FROM auth_tokens WHERE token_hash = ?", (token_hash,))
+
+    def get_links(self, user_id: str) -> list[dict[str, Any]]:
+        rows = self.query(
+            "SELECT url, platform, added_at, last_used_at FROM user_links WHERE user_id = ? "
+            "ORDER BY last_used_at DESC, added_at DESC",
+            (user_id,),
+        )
+        return [dict(row) for row in rows]
+
+    def replace_links(self, user_id: str, links: list[tuple[str, str]]) -> None:
+        """links: (url, platform) pairs, first = most recent. Keeps added_at for links that were already saved."""
+        now = time.time()
+        with self._lock, self._conn:
+            added = dict(self._conn.execute("SELECT url, added_at FROM user_links WHERE user_id = ?", (user_id,)))
+            self._conn.execute("DELETE FROM user_links WHERE user_id = ?", (user_id,))
+            self._conn.executemany(
+                "INSERT INTO user_links (user_id, url, platform, added_at, last_used_at) VALUES (?, ?, ?, ?, ?)",
+                [(user_id, url, platform, added.get(url, now), now - i * 1e-3) for i, (url, platform) in
+                 enumerate(links)],
+            )
+
+    def touch_links(self, user_id: str, links: list[tuple[str, str]], keep: int) -> None:
+        """Add or refresh links the user just used, then keep only the `keep` most recently used."""
+        now = time.time()
+        with self._lock, self._conn:
+            self._conn.executemany(
+                "INSERT INTO user_links (user_id, url, platform, added_at, last_used_at) VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT (user_id, url) DO UPDATE SET last_used_at = excluded.last_used_at",
+                [(user_id, url, platform, now, now - i * 1e-3) for i, (url, platform) in enumerate(links)],
+            )
+            self._conn.execute(
+                "DELETE FROM user_links WHERE user_id = ? AND url NOT IN (SELECT url FROM user_links "
+                "WHERE user_id = ? ORDER BY last_used_at DESC, added_at DESC LIMIT ?)",
+                (user_id, user_id, keep),
+            )
+
     def purge_expired(self, ttl_hours: float) -> None:
         cutoff = time.time() - ttl_hours * 3600
         for table in ("analyses", "documents", "chunks", "llm_cache"):
             self.execute(f"DELETE FROM {table} WHERE created_at < ?", (cutoff,))
+        self.execute("DELETE FROM auth_tokens WHERE expires_at < ?", (time.time(),))
