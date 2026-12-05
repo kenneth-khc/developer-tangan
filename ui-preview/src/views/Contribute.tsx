@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent, type ReactNode } from "react"
-import { Award, Check, Copy, Plus, Share2, TriangleAlert, UserRound, X } from "lucide-react"
+import { Award, Check, Plus, TriangleAlert, UserRound, X } from "lucide-react"
 
 import type { Contribution, EventItem, Reward, StaticData } from "@/lib/api"
 import { dateLabel, today } from "@/lib/format"
@@ -31,7 +31,6 @@ const STATUS_BADGE: Record<Contribution["status"], string> = {
   verified: "bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-950/40 dark:text-emerald-300",
   rejected: "bg-rose-50 text-rose-700 ring-rose-600/20 dark:bg-rose-950/40 dark:text-rose-300",
 }
-const SHARE_PLATFORMS = ["LinkedIn", "Facebook", "X"]
 const capitalize = (text: string) => text[0].toUpperCase() + text.slice(1)
 
 interface Props {
@@ -39,9 +38,11 @@ interface Props {
   events: EventItem[]
   onPublish: (event: EventItem) => void
   notify: (message: string) => void
+  showingRewards: boolean
+  onLoginChange: (loggedIn: boolean) => void
 }
 
-export function Contribute({ data, events, onPublish, notify }: Props) {
+export function Contribute({ data, events, onPublish, notify, showingRewards, onLoginChange }: Props) {
   const [accounts, setAccounts] = useState<Record<string, Account>>({})
   const [current, setCurrent] = useState<string | null>(null)
   const [dialog, setDialog] = useState<"contribute" | "account" | null>(null)
@@ -54,6 +55,7 @@ export function Contribute({ data, events, onPublish, notify }: Props) {
     const key = email.toLowerCase()
     if (!accounts[key]) save({ name, email, points: 100, contributions: structuredClone(data.contributions), redeemed: [], shares: [] }, key)
     setCurrent(key)
+    onLoginChange(true)
     notify("Signed in as a contributor.")
   }
 
@@ -61,7 +63,6 @@ export function Contribute({ data, events, onPublish, notify }: Props) {
 
   const verified = session.contributions.filter((c) => c.status === "verified").length
   const pending = session.contributions.filter((c) => c.status === "submitted" || c.status === "reviewing").length
-  const reputation = session.redeemed.some((r) => r.id === "badge") ? "Builder" : verified >= 5 ? "Trusted" : verified >= 2 ? "Rising" : "New"
 
   function updateContribution(id: string, changes: Partial<Contribution>, points = 0) {
     save({ ...session!, points: session!.points + points, contributions: session!.contributions.map((c) => (c.id === id ? { ...c, ...changes } : c)) })
@@ -105,22 +106,6 @@ export function Contribute({ data, events, onPublish, notify }: Props) {
     notify(reward.type === "badge" ? "Community Builder badge unlocked." : "Voucher unlocked.")
   }
 
-  function share(platform: string) {
-    const key = `${today()}:${platform}`
-    if (session!.shares.includes(key)) return
-    save({ ...session!, points: session!.points + 10, shares: [...session!.shares, key] })
-    notify(`+10 points for sharing on ${platform}.`)
-  }
-
-  async function copy(code: string) {
-    try {
-      await navigator.clipboard.writeText(code)
-      notify("Voucher code copied.")
-    } catch {
-      notify(`Copy this code manually: ${code}`)
-    }
-  }
-
   function submitContribution(item: Omit<Contribution, "id" | "status" | "note">) {
     const contribution: Contribution = {
       ...item,
@@ -145,10 +130,34 @@ export function Contribute({ data, events, onPublish, notify }: Props) {
     notify(passwordChanged ? "Profile saved. Password updated." : "Profile saved.")
   }
 
-  const vouchers = session.redeemed.filter((r) => r.type === "voucher")
+  const rewards = data.rewards.slice(0, 3)
 
   return (
     <div className="grid gap-6">
+      {showingRewards ? (
+        <section aria-label="Available rewards" className="grid gap-5">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div><p className="text-sm text-muted-foreground">Your balance</p><h2 className="text-2xl font-semibold">{session.points} points</h2></div>
+            <p className="text-sm text-muted-foreground">Choose a reward to redeem.</p>
+          </div>
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {rewards.map((reward, index) => {
+              const redeemed = session.redeemed.some((item) => item.id === reward.id)
+              return <article key={reward.id} className="rotate-[-1deg] rounded-md bg-white p-3 pb-5 text-slate-900 shadow-lg ring-1 ring-black/10 transition-transform hover:rotate-0 dark:bg-zinc-100" style={{ transform: `rotate(${index % 2 ? 1 : -1}deg)` }}>
+                <div className={`grid aspect-square place-items-center rounded-sm ${index === 0 ? "bg-gradient-to-br from-cyan-100 to-blue-200" : index === 1 ? "bg-gradient-to-br from-amber-100 to-orange-200" : "bg-gradient-to-br from-emerald-100 to-teal-200"}`}>
+                  <Award className="size-16 text-slate-700/70" strokeWidth={1.2} />
+                </div>
+                <div className="px-1 pt-4">
+                  <p className="font-semibold">{reward.title}</p><p className="mt-1 text-sm text-slate-600">{reward.partner}</p>
+                  <div className="mt-3 flex items-center justify-between gap-2"><span className="text-xs font-medium text-slate-600">{reward.cost} points</span>
+                    <Button size="sm" disabled={redeemed || session.points < reward.cost} onClick={() => redeem(reward)}>{redeemed ? <><Check /> Redeemed</> : "Redeem"}</Button>
+                  </div>
+                </div>
+              </article>
+            })}
+          </div>
+        </section>
+      ) : <>
       <BlurFade inView delay={0.2}>
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
@@ -167,7 +176,6 @@ export function Contribute({ data, events, onPublish, notify }: Props) {
           <Stat label="Points"><span className="tabular-nums">{session.points}</span></Stat>
           <Stat label="Verified">{verified}</Stat>
           <Stat label="Pending">{pending}</Stat>
-          <Stat label="Reputation">{reputation}</Stat>
         </div>
       </BlurFade>
 
@@ -201,65 +209,7 @@ export function Contribute({ data, events, onPublish, notify }: Props) {
         </CardContent>
       </Card>
 
-      <div className="grid gap-6 md:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2"><Award className="size-4" /> Rewards</CardTitle>
-            <CardDescription>Exchange points for partner vouchers and badges.</CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-2">
-            {data.rewards.map((reward) => {
-              const redeemed = session.redeemed.some((r) => r.id === reward.id)
-              return (
-                <div key={reward.id} className="flex items-center justify-between gap-3 rounded-lg border p-3">
-                  <div className="grid gap-0.5">
-                    <p className="text-sm font-medium">{reward.title}</p>
-                    <p className="text-xs text-muted-foreground">{reward.partner}</p>
-                    <p className="text-xs">{reward.cost} points</p>
-                  </div>
-                  <Button size="sm" variant="outline" disabled={redeemed || session.points < reward.cost} onClick={() => redeem(reward)}>
-                    {redeemed ? <><Check /> Redeemed</> : "Redeem"}
-                  </Button>
-                </div>
-              )
-            })}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2"><Share2 className="size-4" /> Share &amp; earn</CardTitle>
-            <CardDescription>Claim +10 points for sharing, once per platform per day.</CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-5">
-            <div className="flex flex-wrap gap-2">
-              {SHARE_PLATFORMS.map((platform) => {
-                const shared = session.shares.includes(`${today()}:${platform}`)
-                return (
-                  <Button key={platform} size="sm" variant="outline" disabled={shared} onClick={() => share(platform)}>
-                    {platform} · {shared ? "Claimed" : "+10"}
-                  </Button>
-                )
-              })}
-            </div>
-            <div className="grid gap-2">
-              <p className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">My vouchers</p>
-              {vouchers.length ? (
-                vouchers.map((voucher) => (
-                  <div key={voucher.code} className="flex items-center justify-between gap-3 rounded-lg border p-3">
-                    <div className="grid gap-1">
-                      <p className="text-sm">{voucher.title}</p>
-                      <code className="w-fit rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{voucher.code}</code>
-                    </div>
-                    <Button size="sm" variant="ghost" onClick={() => copy(voucher.code)}><Copy /> Copy</Button>
-                  </div>
-                ))
-              ) : (
-                <p className="text-sm text-muted-foreground">No vouchers yet. Redeem a reward to see it here.</p>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+      </>}
 
       <Dialog open={dialog === "contribute"} onOpenChange={(open) => !open && setDialog(null)}>
         <DialogContent className="max-h-[90svh] gap-5 overflow-y-auto p-6 sm:max-w-lg">
@@ -284,6 +234,7 @@ export function Contribute({ data, events, onPublish, notify }: Props) {
               onLogout={() => {
                 setDialog(null)
                 setCurrent(null)
+                onLoginChange(false)
                 notify("Logged out.")
               }}
             />

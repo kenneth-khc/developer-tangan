@@ -36,10 +36,24 @@ function populateSelect(id, values, firstLabel) {
   values.forEach((value) => $(id).add(new Option(value, value)));
 }
 
+function setTheme(theme, persist = true) {
+  const dark = theme === "dark";
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  $("brandLogo").src = dark ? "logo/devtangan_split_dark_white.svg" : "logo/devtangan%20logo%20split%20dark%20.svg";
+  $("homeLogo").src = dark ? "logo/devtangan_dark.svg" : "logo/devtangan_light.svg";
+  const toggle = $("themeToggle");
+  toggle.setAttribute("aria-pressed", String(dark));
+  toggle.setAttribute("aria-label", `Switch to ${dark ? "light" : "dark"} mode`);
+  toggle.title = `Switch to ${dark ? "light" : "dark"} mode`;
+  if (persist) {
+    try { localStorage.setItem("devtangan-theme", dark ? "dark" : "light"); } catch {}
+  }
+}
+
 function route() {
   closeModal();
   const requested = location.hash.slice(1);
-  const current = ["analyze", "explore", "contribute"].includes(requested) ? requested : "analyze";
+  const current = ["home", "analyze", "explore", "community", "contribute", "rewards"].includes(requested) ? requested : "home";
   document.querySelectorAll(".view").forEach((view) => view.classList.toggle("hidden", view.id !== `view-${current}`));
   document.querySelectorAll("[data-route]").forEach((link) => {
     const active = link.dataset.route === current;
@@ -47,8 +61,10 @@ function route() {
     if (active) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   });
-  if (current === "explore") { renderExplore(); renderDirectory(); }
+  if (current === "explore") renderExplore();
+  if (current === "community") renderDirectory();
   if (current === "contribute") renderContributor();
+  if (current === "rewards") renderRewards();
   window.scrollTo({ top: 0, behavior: "instant" });
 }
 
@@ -96,7 +112,7 @@ function profileLines() {
 
 function renderPlatforms() {
   const detected = [...new Set(profileLines().map(recognizeProfile).filter(Boolean).map((platform) => platform.name))];
-  $("platformsList").innerHTML = MOCK.platforms.map((platform) => `<li class="${detected.includes(platform.name) ? "on" : ""}"><span>${escapeHTML(platform.name)}</span><span class="dot" aria-hidden="true"></span></li>`).join("");
+  $("platformsList").innerHTML = MOCK.platforms.map((platform) => `<li class="${detected.includes(platform.name) ? "on" : ""}"><span class="platform-name">${platform.icon ? `<img class="platform-logo" src="assets/platforms/${escapeHTML(platform.icon)}" alt="" loading="lazy">` : `<span class="platform-logo badge" aria-hidden="true">CTF</span>`}<span>${escapeHTML(platform.name)}</span></span><span class="dot" aria-hidden="true"></span></li>`).join("");
   $("detected").innerHTML = detected.map((name) => `<span class="chip ok">${escapeHTML(name)} · recognized</span>`).join("");
   const unsupported = profileLines().filter((line) => !recognizeProfile(line)).length;
   if (unsupported) $("detected").insertAdjacentHTML("beforeend", `<span class="chip bad">${unsupported} unrecognized ${unsupported === 1 ? "link" : "links"}</span>`);
@@ -390,7 +406,7 @@ function renderExploreEvidence(rows, nicheIndex) {
       <ul class="explore-evidence-bars">${supplyRows.map(({ name, color, now, added }) => `<li><span class="name"><i style="background:${exploreHex(color)}"></i>${escapeHTML(name)}</span><span class="bar"><span style="width:${now / maxSupply * 100}%;background:${exploreHex(color)}"></span></span><span class="value">${now.toLocaleString()}${added === null ? "" : ` <em>${added >= 0 ? "+" : "−"}${Math.abs(added)}</em>`}</span></li>`).join("")}</ul>
       <p class="muted small">Numbers in italics are the change since ${previous ? explorePeriods[explorePeriod - 1] : "the previous quarter"}.</p>
       <p class="section-label">Events building skills here</p>
-      ${shownEvents.length ? `${localEvents.length ? "" : `<p class="muted small">No events listed in ${escapeHTML(state)} yet — online events open to everyone:</p>`}<ul>${shownEvents.map(eventRow).join("")}</ul>${localEvents.length > shownEvents.length ? `<p class="muted small">+${localEvents.length - shownEvents.length} more in the community directory below.</p>` : ""}` : `<p class="muted small">No upcoming events listed${state === "all" ? "" : ` in ${escapeHTML(state)}`} for this niche.</p>`}
+      ${shownEvents.length ? `${localEvents.length ? "" : `<p class="muted small">No events listed in ${escapeHTML(state)} yet — online events open to everyone:</p>`}<ul>${shownEvents.map(eventRow).join("")}</ul>${localEvents.length > shownEvents.length ? `<p class="muted small">+${localEvents.length - shownEvents.length} more in the <a href="#community">Community directory</a>.</p>` : ""}` : `<p class="muted small">No upcoming events listed${state === "all" ? "" : ` in ${escapeHTML(state)}`} for this niche.</p>`}
       <p class="section-label">Institutions supplying talent</p>
       ${linked.length ? `<ul>${linked.map((item) => `<li><div><strong>${escapeHTML(item.name)}</strong><span>${escapeHTML(item.type)} · ${escapeHTML(item.state)}</span><span>${item.niches.map(escapeHTML).join(", ")}</span></div><span class="explore-evidence-count"><strong>${item.profiles.toLocaleString()}</strong><span>profiles</span></span></li>`).join("")}</ul><p class="muted small">Profile counts per institution are illustrative.</p>` : `<p class="muted small">No listed institutions in ${escapeHTML(state)} teach this niche — local profiles are self-taught or trained elsewhere.</p>`}
     </section>`;
@@ -477,29 +493,32 @@ function renderContributor() {
   $("authView").classList.toggle("hidden", Boolean(session));
   $("dashView").classList.toggle("hidden", !session);
   if (!session) return;
+  $("qualityRewardsLink").classList.remove("hidden");
   const verified = session.contributions.filter((item) => item.status === "verified").length;
   const pending = session.contributions.filter((item) => ["submitted", "reviewing"].includes(item.status)).length;
   $("dashName").textContent = session.name;
   $("statPoints").textContent = session.points;
   $("statVerified").textContent = verified;
   $("statPending").textContent = pending;
-  $("statBadge").textContent = session.redeemed.some((item) => item.id === "badge") ? "Builder" : verified >= 5 ? "Trusted" : verified >= 2 ? "Rising" : "New";
   $("contribList").innerHTML = session.contributions.map((item) => {
     const statuses = ["submitted", "reviewing", "verified"];
     const index = statuses.indexOf(item.status);
     const steps = statuses.map((status, stepIndex) => `<span class="step ${item.status === "rejected" ? (stepIndex === 2 ? "fail" : "done") : stepIndex < index || item.status === "verified" ? "done" : stepIndex === index ? "current" : ""}">${item.status === "rejected" && stepIndex === 2 ? "Rejected" : status[0].toUpperCase() + status.slice(1)}</span>`).join("");
     return `<article class="list-row contribution-row"><div class="left"><p class="item-title">${escapeHTML(item.title)}</p><p class="item-meta">${escapeHTML(item.niche)} · ${escapeHTML(item.state)} · ${dateLabel(item.date)}</p><div class="steps" aria-label="Validation progress">${steps}</div><p class="muted small field-hint">${escapeHTML(item.note)}</p>${item.notes ? `<p class="small field-hint">Your notes: ${escapeHTML(item.notes)}</p>` : ""}</div><div class="contribution-actions"><span class="badge ${item.status}">${item.status[0].toUpperCase() + item.status.slice(1)}</span>${["submitted", "reviewing"].includes(item.status) ? `<button class="btn small" data-review="${escapeHTML(item.id)}">Complete review</button>` : ""}</div></article>`;
   }).join("");
-  $("rewardList").innerHTML = MOCK.rewards.map((reward) => {
+}
+
+function renderRewards() {
+  if (!session) {
+    location.hash = "contribute";
+    return;
+  }
+  $("qualityRewardsLink").classList.remove("hidden");
+  $("rewardPoints").textContent = `${session.points} points`;
+  $("rewardGallery").innerHTML = MOCK.rewards.slice(0, 3).map((reward, index) => {
     const redeemed = session.redeemed.some((item) => item.id === reward.id);
-    return `<div class="list-row"><div class="left"><p class="item-title">${escapeHTML(reward.title)}</p><p class="item-meta">${escapeHTML(reward.partner)}</p><p class="small field-hint">${reward.cost} points</p></div><button class="btn small" data-reward="${reward.id}" ${redeemed || session.points < reward.cost ? "disabled" : ""}>${redeemed ? "Redeemed" : "Redeem"}</button></div>`;
+    return `<article class="polaroid"><div class="polaroid-art art-${index + 1}" aria-hidden="true"><span>✦</span></div><div class="polaroid-caption"><h3>${escapeHTML(reward.title)}</h3><p>${escapeHTML(reward.partner)}</p><div class="polaroid-action"><span>${reward.cost} points</span><button class="btn small" data-reward="${escapeHTML(reward.id)}" ${redeemed || session.points < reward.cost ? "disabled" : ""}>${redeemed ? "Redeemed" : "Redeem"}</button></div></div></article>`;
   }).join("");
-  $("shareRow").innerHTML = ["LinkedIn", "Facebook", "X"].map((platform) => {
-    const shared = session.shares.has(`${today()}:${platform}`);
-    return `<button class="btn small" data-share="${platform}" ${shared ? "disabled" : ""}>${platform} · ${shared ? "Claimed" : "+10"}</button>`;
-  }).join("");
-  const vouchers = session.redeemed.filter((item) => item.type === "voucher");
-  $("voucherList").innerHTML = vouchers.length ? vouchers.map((voucher) => `<div class="list-row"><div class="left"><p class="small">${escapeHTML(voucher.title)}</p><span class="code">${escapeHTML(voucher.code)}</span></div><button class="btn small" data-copy="${escapeHTML(voucher.code)}">Copy</button></div>`).join("") : '<p class="empty">No vouchers yet. Redeem a reward to see it here.</p>';
 }
 
 function reviewContribution(id) {
@@ -534,6 +553,12 @@ populateSelect("cNiche", MOCK.niches.map((niche) => niche.name));
 populateSelect("cType", MOCK.types);
 populateSelect("cState", [...MOCK.states, "Online"]);
 $("cDate").min = today();
+let savedTheme = "light";
+try { savedTheme = localStorage.getItem("devtangan-theme") || "light"; } catch {}
+setTheme(savedTheme === "dark" ? "dark" : "light", false);
+$("themeToggle").addEventListener("click", () => {
+  setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+});
 renderPlatforms();
 route();
 window.addEventListener("hashchange", route);
@@ -744,6 +769,8 @@ $("accountForm").addEventListener("submit", (event) => {
 $("logoutBtn").addEventListener("click", () => {
   closeModal();
   session = null;
+  $("qualityRewardsLink").classList.add("hidden");
+  if (location.hash === "#rewards") location.hash = "contribute";
   renderContributor();
   $("demoLogin").focus();
   toast("Logged out.");
@@ -795,6 +822,7 @@ document.addEventListener("click", async (event) => {
     session.points -= item.cost;
     session.redeemed.push({ ...item, code: `DT-${item.id.toUpperCase()}-${String(session.redeemed.length + 1).padStart(3, "0")}` });
     renderContributor();
+    if (location.hash === "#rewards") renderRewards();
     toast(item.type === "badge" ? "Community Builder badge unlocked." : "Voucher unlocked.");
   }
   if (share && session) {

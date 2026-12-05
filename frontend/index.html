@@ -4,25 +4,41 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>DeveloperTangan — See yourself the way employers do</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <header class="topbar">
-    <a href="#analyze" class="brand">Developer<b>Tangan</b></a>
+    <a href="#home" class="brand" data-route="home" aria-label="Go to the home page"><img id="brandLogo" src="logo/devtangan%20logo%20split%20dark%20.svg" alt="DeveloperTangan" /></a>
     <nav class="tabs">
       <a href="#analyze" data-route="analyze">Analyze</a>
       <a href="#explore" data-route="explore">Explore</a>
+      <a href="#community" data-route="community">Community</a>
       <a href="#contribute" data-route="contribute">Contribute</a>
     </nav>
+    <a href="#rewards" class="quality-reward-link hidden" id="qualityRewardsLink" data-route="rewards" aria-label="Quality rewards" title="Quality rewards"><img src="logo/quality-reward-svgrepo-com.svg" alt="" /></a>
+    <button type="button" class="theme-toggle" id="themeToggle" aria-label="Switch to dark mode" title="Switch to dark mode" aria-pressed="false">
+      <svg class="theme-icon theme-icon-moon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.7 12.8A7.4 7.4 0 0 1 7.2 3.3a7.5 7.5 0 1 0 9.5 9.5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <svg class="theme-icon theme-icon-sun" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M10 1.8v2M10 16.2v2M18.2 10h-2M3.8 10h-2m14-5.8-1.4 1.4M5.6 14.4l-1.4 1.4m11.6 0-1.4-1.4M5.6 5.6 4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+    </button>
   </header>
 
   <main>
-    <section id="view-analyze" class="view">
-      <div class="hero">
-        <h1>See yourself the way employers do.</h1>
-        <p class="muted">Paste your public profiles and the job you want — we map your evidence to every requirement and rate it in three tiers.</p>
+    <section id="view-home" class="view home-view">
+      <div class="home-hero">
+        <h1>Make your<br />skills go<br />further</h1>
+        <p class="home-copy">See how your experience matches a tech role. Discover what to learn next and explore opportunities across Malaysia.</p>
+        <div class="home-actions">
+          <a class="btn home-pill" href="#analyze">Check my fit <span aria-hidden="true">→</span></a>
+          <a class="btn home-pill" href="#explore">Explore the tech scene <span aria-hidden="true">→</span></a>
+        </div>
       </div>
+      <div class="home-brandmark"><img id="homeLogo" src="logo/devtangan_light.svg" alt="Developer Tangan" /></div>
+    </section>
 
+    <section id="view-analyze" class="view hidden">
       <div class="analyze-layout">
         <aside class="platforms" id="platforms">
           <button class="platforms-toggle" id="platformsToggle" aria-expanded="false">Supported platforms <span>+</span></button>
@@ -30,6 +46,7 @@
         </aside>
 
         <form class="card form" id="analyzeForm">
+          <p class="muted small analyze-hint">Add your public profiles and a target role to see how your skills match.</p>
           <label for="profiles">Your public profiles</label>
           <textarea id="profiles" rows="4" required placeholder="One public profile link per line" aria-describedby="profileHint"></textarea>
           <p id="profileHint" class="muted small field-hint">Paste links from any supported platform.</p>
@@ -100,7 +117,7 @@
     <section id="view-explore" class="view hidden">
       <div class="hero">
         <h1>Explore Malaysia's tech landscape</h1>
-        <p class="muted">Browse niches, communities, and supply vs demand before committing to a goal.</p>
+        <p class="muted">Browse tech niches and compare talent supply with employer demand across Malaysia.</p>
       </div>
 
       <div class="card explore-map">
@@ -168,12 +185,19 @@
         <div class="explore-map-evidence" id="exploreMapEvidence" aria-live="polite"></div>
       </div>
 
-      <section class="directory" id="exploreDirectory" aria-labelledby="directoryTitle">
+    </section>
+
+    <section id="view-community" class="view hidden">
+      <div class="hero">
+        <h1>Community directory</h1>
+        <p class="muted">Find upcoming tech events and communities to join across Malaysia.</p>
+      </div>
+      <section class="directory" id="communityDirectory" aria-labelledby="directoryTitle">
         <div class="directory-head">
           <div>
-            <p class="eyebrow">Community directory</p>
-            <h2 id="directoryTitle">Get involved</h2>
-            <p class="muted small">Upcoming events and communities you can join. This directory has its own filters and doesn't change the map.</p>
+            <p class="eyebrow">Get involved</p>
+            <h2 id="directoryTitle">Events and communities</h2>
+            <p class="muted small">Filter by state and niche. These filters are independent of the Explore map.</p>
           </div>
           <div class="directory-filters">
             <label>State <select id="directoryState"></select></label>
@@ -234,7 +258,6 @@
           <div class="card stat"><p class="muted small">Points</p><p class="stat-value" id="statPoints">0</p></div>
           <div class="card stat"><p class="muted small">Verified</p><p class="stat-value" id="statVerified">0</p></div>
           <div class="card stat"><p class="muted small">Pending</p><p class="stat-value" id="statPending">0</p></div>
-          <div class="card stat"><p class="muted small">Reputation</p><p class="stat-value" id="statBadge">—</p></div>
         </div>
 
         <div class="card">
@@ -242,21 +265,15 @@
           <div class="list" id="contribList"></div>
         </div>
 
-        <div class="two-col">
-          <div class="card">
-            <h3>Rewards</h3>
-            <p class="muted small">Exchange points for partner vouchers and badges.</p>
-            <div class="list" id="rewardList"></div>
-          </div>
-          <div class="card">
-            <h3>Share &amp; earn</h3>
-            <p class="muted small">Claim +10 points for sharing, once per platform per day.</p>
-            <div class="share-row" id="shareRow"></div>
-            <h3 class="mt">My vouchers</h3>
-            <div class="list" id="voucherList"></div>
-          </div>
-        </div>
       </div>
+    </section>
+
+    <section id="view-rewards" class="view hidden">
+      <div class="row-between rewards-heading">
+        <div><p class="eyebrow">Contributor rewards</p><h2>Quality rewards</h2><p class="muted small">Redeem your points for community perks.</p></div>
+        <p class="card reward-balance"><span class="muted small">Your balance</span><strong id="rewardPoints">0 points</strong></p>
+      </div>
+      <div class="reward-grid" id="rewardGallery"></div>
     </section>
   </main>
 
@@ -339,7 +356,7 @@
     </div>
   </div>
 
-  <footer class="site-footer">DeveloperTangan · A clearer path into Malaysian tech. <span class="muted">Static demo · Fictional data · Refresh to reset.</span></footer>
+  <footer class="site-footer"></footer>
   <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 
   <script src="data.js"></script>

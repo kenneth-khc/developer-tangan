@@ -16,3 +16,6 @@ __pycache__/
 backend/data/
 *.db
 *.db-journal
+
+#shunqi
+.local
