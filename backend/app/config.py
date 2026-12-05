@@ -1,5 +1,5 @@
 """Settings for the /api pipeline (the DeveloperTangan frontend). Read from the environment and from
-job-fit-backend/.env. The /v1 code reads its variables with os.getenv; load_env() puts .env values into the
+backend/.env. The /v1 code reads its variables with os.getenv; load_env() puts .env values into the
 environment too, so both see the same file. AI models are chosen by LLM_PROVIDERS (see app/llm/config.py).
 """
 

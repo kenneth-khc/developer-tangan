@@ -174,5 +174,5 @@ Job title + description ─► JobRequirements (required / any-of / preferred) �
 - The SSRF check resolves DNS before connecting, so DNS rebinding is still possible. For production, pin the resolved IP or fetch through an egress proxy.
 - Scanned (image-only) PDF resumes need OCR.
 - Weights and thresholds are hand-tuned. Calibrate them on a set of labeled profile/job pairs.
-- `/api` reads no source code (the old `backend/` did): measured repo facts (languages, stars, topics) count as proof, and README text stays a claim, capped at Partial. Reading a few source files per repo would let real code earn Strong.
+- `/api` reads no source code (the old Ollama backend did): measured repo facts (languages, stars, topics) count as proof, and README text stays a claim, capped at Partial. Reading a few source files per repo would let real code earn Strong.
 - `/api` analyses run as in-process tasks: run one worker, and a restart loses in-flight analyses.

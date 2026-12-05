@@ -1,5 +1,5 @@
 # Render Blueprint (New → Blueprint): the DeveloperTangan demo, as two free services.
-#   developer-tangan-api  job-fit-backend (FastAPI): /api for the frontend, /v1 for programs
+#   developer-tangan-api  backend (FastAPI): /api for the frontend, /v1 for programs
 #   developer-tangan-web  ui-preview (React + Vite), a static site that calls the API at VITE_API_BASE
 # After the first deploy, set CORS_ORIGINS on the API to the web URL and VITE_API_BASE on the web to the API URL
 # (both shown in the Render dashboard), then redeploy the web site so the URL is built in.
@@ -9,12 +9,12 @@ services:
     name: developer-tangan-api
     runtime: python
     plan: free
-    rootDir: job-fit-backend  # Python version from job-fit-backend/.python-version
+    rootDir: backend  # Python version from backend/.python-version
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --proxy-headers --forwarded-allow-ips='*'
     healthCheckPath: /api/health
     envVars:
-      - key: LLM_PROVIDERS  # free cloud models, tried in order; see job-fit-backend/DEPLOY.md
+      - key: LLM_PROVIDERS  # free cloud models, tried in order; see backend/DEPLOY.md
         value: groq,cloudflare,openrouter
       - key: GROQ_API_KEY
         sync: false

@@ -1,4 +1,4 @@
-"""SQLite temporary store for the /api pipeline (ported from the old backend/).
+"""SQLite temporary store for the /api pipeline (ported from the old Ollama backend).
 
 Scraped documents, chunks and analysis runs are scoped to an analysis id and purged after
 SESSION_TTL_HOURS. Static app data (seed/static.json), the SerpAPI cache and the LLM cache live here too.

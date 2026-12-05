@@ -204,7 +204,7 @@ export default function App() {
             <AlertTitle>Running offline with sample data</AlertTitle>
             <AlertDescription>
               The backend isn't reachable, so analyses, events and rewards use built-in demo data. For live analyses, start it from{" "}
-              <code className="font-mono text-xs">job-fit-backend/</code> with <code className="font-mono text-xs">.venv/bin/uvicorn app.main:app</code>,
+              <code className="font-mono text-xs">backend/</code> with <code className="font-mono text-xs">.venv/bin/uvicorn app.main:app</code>,
               then turn on Live API in the top bar.
             </AlertDescription>
           </Alert>

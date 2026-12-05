@@ -1,5 +1,5 @@
 """Reading the frontend's links for the /api pipeline: routing, the generic page reader, LeetCode, Kaggle's newer
-token, parser output → documents, SerpAPI posting cleanup and retrieval balance (ported from the old backend/)."""
+token, parser output → documents, SerpAPI posting cleanup and retrieval balance (ported from the old Ollama backend)."""
 
 import httpx
 import pytest

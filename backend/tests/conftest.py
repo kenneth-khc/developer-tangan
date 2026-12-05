@@ -127,7 +127,7 @@ def dump(obj) -> str:
     return json.dumps(obj.model_dump() if hasattr(obj, "model_dump") else obj, indent=2, default=str)
 
 
-# ---------- the /api pipeline (ported from the old backend/) ----------
+# ---------- the /api pipeline (ported from the old Ollama backend) ----------
 
 from app.config import Settings  # noqa: E402
 from app.db import Database  # noqa: E402

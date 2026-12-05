@@ -1,10 +1,10 @@
-# CLAUDE.md — job-fit-backend
+# CLAUDE.md — backend
 
-Guidance for Claude Code (and humans) working in `job-fit-backend/`. The `/v1` API prose is in [README.md](README.md); deploying, AI providers and free tiers are in [DEPLOY.md](DEPLOY.md).
+Guidance for Claude Code (and humans) working in `backend/`. The `/v1` API prose is in [README.md](README.md); deploying, AI providers and free tiers are in [DEPLOY.md](DEPLOY.md).
 
 ## What it is
 
-The **DeveloperTangan backend** (the final demo backend; it replaces the old Ollama `backend/`). One FastAPI app with two APIs:
+The **DeveloperTangan backend** (the final demo backend; it replaces the old Ollama backend, which used to live in this same `backend/` folder). One FastAPI app with two APIs:
 
 - **`/api`: for the DeveloperTangan frontend** (`../ui-preview/`, React + Vite, contract in `ui-preview/src/lib/api.ts`). Async analysis with progress stages: a BM25 RAG pipeline in which free cloud models judge each job requirement against your evidence, with grounding rules enforced in code. It also gives project ideas, learning resources and jobs (live from SerpAPI or seeded demo postings).
 - **`/v1`: for programs** (the original Job Fit Analyzer). Synchronous; returns a scored `FitReport`. **Rules mode** (the default) uses the deterministic keyword taxonomy in `app/skills.py`; **AI mode** (`mode=ai`) has cloud models read the job, judge the evidence and suggest 3 projects.
@@ -16,7 +16,7 @@ Both use the same parsers (`app/parsers/`) and the same model chains (`app/llm/`
 ## Run / test
 
 ```bash
-cd job-fit-backend
+cd backend
 source .venv/bin/activate              # or: uv venv && uv pip install -r pyproject.toml --group dev
 cp .env.example .env                   # optional keys; read at startup (values already in the env win)
 uvicorn app.main:app --reload          # http://127.0.0.1:8000/ (test form), /docs, /api/health
@@ -83,7 +83,7 @@ tests/              conftest.py: canned HTTP router, FakeLLM, mock_github(respx_
 - **Evidence URLs:** resume evidence has `url: ""`; render it as plain text.
 - **Changing the contract:** if you change it, change `result.py`, `ui-preview/src/lib/api.ts` and this file together. Don't add fields the frontend doesn't read.
 
-### Pipeline (`app/pipeline/pipeline.py`, ported from the old `backend/`)
+### Pipeline (`app/pipeline/pipeline.py`, ported from the old Ollama backend)
 
 1. **scrape.** `route_urls`, then job-fit's `build_profile` (the parsers; `follow_links` off), LeetCode and generic pages, all concurrently.
    - The owner of a GitHub repo linked from the resume is added when no GitHub link was given.

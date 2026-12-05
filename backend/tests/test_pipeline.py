@@ -1,4 +1,4 @@
-"""The /api pipeline (ported from the old backend/ with its tests): profiles are read by the /v1 parsers,
+"""The /api pipeline (ported from the old Ollama backend with its tests): profiles are read by the /v1 parsers,
 the model is a FakeLLM, and the network is respx."""
 
 import httpx

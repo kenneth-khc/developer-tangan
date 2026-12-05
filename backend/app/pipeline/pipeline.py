@@ -1,4 +1,4 @@
-"""The /api analysis pipeline (ported from the old backend/): scrape → understand job → index → assess (BM25 +
+"""The /api analysis pipeline (ported from the old Ollama backend): scrape → understand job → index → assess (BM25 +
 LLM, cited) → projects → resources → jobs. Each stage is written to the analyses table so the frontend can poll
 progress.
 
