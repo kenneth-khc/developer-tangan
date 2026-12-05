@@ -23,14 +23,14 @@ go into more detail, this document links to them.
                         │ backend/      Python + FastAPI                │   Render: web service
                         │   /api  for the web app (async + polling)     │   (developer-tangan-api)
                         │   /v1   for programs (synchronous FitReport)  │
-                        └──┬──────────┬───────────┬──────────┬─────────┬┘
-                           │          │           │          │         │
-               profile APIs│   BM25   │  LLM chain│  SerpAPI │  SQLite │ (/tmp on Render)
-     GitHub, GitLab, Kaggle,│ (rag/)   │ Groq →    │  Google  │ analyses, chunks,
-     HF, SO, Codeforces,   │ ranks    │ Cloudflare│  Jobs    │ caches, accounts
-     LeetCode, any web page│ evidence │ → Open-   │ (or demo │
-                           │          │ Router →  │ postings)│
-                           │          │ rules     │          │
+                        └──┬──────────┬───────────┬──────────┬─────────┬──────────┬┘
+                           │          │           │          │         │          │
+               profile APIs│   BM25   │  LLM chain│  SerpAPI │ Explore │  SQLite  │ (/tmp on Render)
+     GitHub, GitLab, Kaggle,│ (rag/)   │ Groq →    │  Google  │ supply: │ analyses,│
+     HF, SO, Codeforces,   │ ranks    │ Cloudflare│  Jobs    │ GitHub  │ caches,  │
+     LeetCode, any web page│ evidence │ → Open-   │ (or demo │ search +│ market & │
+                           │          │ Router →  │ postings)│ OpenDOSM│ supply,  │
+                           │          │ rules     │          │         │ accounts │
 ```
 
 - **Two programs, one contract.** The frontend only renders. The backend does all the fetching, retrieval and
@@ -51,7 +51,7 @@ go into more detail, this document links to them.
 | `map-demo/` | Tool | Offline Malaysia map generator (`map.py`, needs shapely) and a standalone demo. Synthetic data. |
 | `idea.txt`, `slide_ok.html` | Stale | Original spec and pitch deck. They describe a local Ollama model, which is no longer used. |
 | `CLAUDE.md`, `README.md` (root) | Stale | Describe the old Ollama backend. `backend/CLAUDE.md` is the accurate guide. |
-| `backend/app/api.py` | Unused | Left over from the old backend; nothing imports it. |
+| `backend/app/api.py` | Unused | An older copy of the `/api` routes; `main.py` doesn't include it (the live routes are in `web.py`). |
 
 ---
 
@@ -79,7 +79,7 @@ go into more detail, this document links to them.
 backend/app/
   main.py        app setup (lifespan: settings, SQLite, seed, shared httpx client, LLM, Pipeline), /v1 routes,
                  error handlers ({"detail"} on /api, {"error": {...}} on /v1)
-  web.py         /api routes for the web app: health, static, analyze, analyze/{id}
+  web.py         /api routes for the web app: health, static, analyze, analyze/{id}, market, supply
   auth.py        /api/auth/* and /api/me*: email + password accounts, bearer tokens, saved profile links
   config.py      settings from environment variables and backend/.env
   db.py          SQLite store (one connection + lock)
@@ -92,7 +92,9 @@ backend/app/
                  rules_fallback.py, result.py (the /api result contract)
   llm/           client.py (LLM.structured + SQLite cache), chain.py (fallbacks + cooldowns), config.py
                  (providers per step), openai_compat.py, mock.py
-  jobs/          serpapi.py (Google Jobs, cached), demo.py (seeded postings), niche.py
+  jobs/          serpapi.py (Google Jobs, cached), demo.py (seeded postings), niche.py,
+                 market.py (Explore's live demand snapshot)
+  supply/        Explore's talent supply: GitHub developer counts per state and niche + OpenDOSM workforce
   models.py, job.py, scoring.py, narrative.py, skills.py, ai.py   the /v1 rules engine and AI mode
 backend/tests/   pytest; never touches the network or a real model
 ```
@@ -187,6 +189,7 @@ One SQLite file: `backend/data/developer_tangan.db` locally, `/tmp/developer_tan
 | `llm_cache` | Validated model answers | Purged after `SESSION_TTL_HOURS` |
 | `job_cache` | SerpAPI results | Re-fetched after `JOB_CACHE_HOURS` (24 h) |
 | `static_data` | Seed data from `seed/static.json` | Re-seeded when the file changes |
+| `market`, `supply` | Explore's latest live-demand and supply snapshots | Refreshed in the background after `MARKET_REFRESH_DAYS` / `SUPPLY_REFRESH_DAYS` (7 days) |
 | `users`, `auth_tokens`, `user_links` | Accounts, login tokens, saved profile links | Users and links until the file is deleted; tokens expire after `AUTH_TOKEN_HOURS` (168 h) |
 
 **On Render's free plan, `/tmp` is wiped on every restart, redeploy and wake from sleep.** That clears everything
@@ -212,8 +215,10 @@ above, including accounts.
 
 ```
 ui-preview/src/
-  main.tsx, App.tsx      app shell, hash routing (#analyze, #explore, #contribute), the Analyze page
-  views/                 Explore.tsx, Contribute.tsx
+  main.tsx, App.tsx      app shell, hash routing (#home, #analyze, #explore, #contribute, #rewards), the Analyze page
+  views/                 Home.tsx (landing page), Explore.tsx, Contribute.tsx
+  lib/explore-data.ts,   Explore's sample figures and its 3D/2D Malaysia map (three.js)
+  lib/explore-map/
   lib/api.ts             the only file that calls the backend, plus the TypeScript types of the contract
   lib/mock.ts            offline stand-ins: bundled seed data and an in-browser sample analysis
   components/ui/         shadcn/ui and Magic UI components
@@ -223,8 +228,12 @@ ui-preview/src/
 | Page | What it does | Data |
 |---|---|---|
 | **Analyze** | Profile links + resume + target job → progress stages → skills with evidence, projects, resources, jobs | **Live** from `/api` (or the offline sample analysis) |
-| **Explore** | Demand vs talent per niche and state | Illustrative sample figures (labelled as such) |
+| **Home** | Landing page | Static |
+| **Explore** | Malaysia map of job demand vs developer supply per state and niche, with the evidence behind the numbers | **Live** with Live API on: demand from SerpAPI postings (`/api/market`), supply from GitHub profiles + OpenDOSM (`/api/supply`). Sample figures (with a quarterly timeline) when off or unavailable |
 | **Contribute** | Contributor login, event submissions, rewards | Mocked in the browser; not yet using the backend's accounts |
+
+**Live API switch.** The top bar has a Live API toggle: on, Analyze and Explore use the backend; off, they use
+built-in sample data.
 
 **Offline mode.** If `/api/static` doesn't answer within 3 seconds, the app uses `data/static.json` and runs
 analyses in the browser (`mock.ts`), labelled as sample data. That keeps demos working when the backend is asleep.
@@ -255,6 +264,10 @@ frontend polls. That's also why the backend must run with **one worker**: the ta
 | `GET /api/static` | | Seed lists + `retired_platforms` |
 | `POST /api/analyze` | multipart: `profiles` (newline-separated, max 12), `job`, `location`, optional `resume`, optional `source` (`demo`\|`live`) | `202 {id}` |
 | `GET /api/analyze/{id}` | | `{status, stage, stage_label, stages[], warnings[], error, result}` |
+| `GET /api/market` | | Explore's live postings with niche and state; starts a background refresh when stale (poll while `refreshing`) |
+| `POST /api/market/refresh` | | Forces a demand refresh (at most once an hour, else 429) |
+| `GET /api/supply` | | Developer counts per state and niche + OpenDOSM workforce; refreshes in the background when stale |
+| `POST /api/supply/refresh` | | Forces a supply refresh (takes minutes: GitHub search is rate-limited) |
 | `POST /api/auth/signup` | JSON `{email, password, name?}` | `201 {token, user}` |
 | `POST /api/auth/login` | JSON `{email, password}` | `{token, user}` |
 | `POST /api/auth/logout` | Bearer | `204` |
@@ -324,15 +337,14 @@ LLM_PROVIDERS=mock DATA_SOURCE=demo uv run uvicorn app.main:app
 | Service | Type | Build / start |
 |---|---|---|
 | `developer-tangan-api` | Python web service, root `backend/` | `pip install -r requirements.txt`; `uvicorn app.main:app --workers 1 ...`; health check `/api/health` |
-| `developer-tangan-web` | Static site, root `ui-preview/` | `npm ci && npm run build`, publishes `dist/` |
+| `developer-tangan` | Static site, root `ui-preview/` | `npm ci && npm run build`, publishes `dist/` |
 
 **Steps:**
 1. Render → **New → Blueprint** → pick the repo and branch.
 2. Fill in the secrets you have: `GROQ_API_KEY`, `GITHUB_TOKEN`, `KAGGLE_API_TOKEN`, `SERPAPI_KEY`, and so on.
-3. After the first deploy, connect the two services:
-   - set `CORS_ORIGINS` on the API to the web URL;
-   - set `VITE_API_BASE` on the web site to the API URL;
-   - redeploy the web site.
+3. The two services are already connected in `render.yaml`: `CORS_ORIGINS` is
+   `https://developer-tangan.onrender.com` and `VITE_API_BASE` is `https://developer-tangan-api.onrender.com`.
+   These follow the service names. If you rename a service or add a custom domain, update both values.
 
 **Things to expect on the free plan:**
 - **Sleep.** The API sleeps after 15 idle minutes, and waking takes about a minute. The frontend switches to
@@ -352,6 +364,7 @@ All settings are optional. The full list is in `backend/.env.example`.
 |---|---|
 | Models | `LLM_PROVIDERS`, `LLM_PROVIDERS_<STEP>`, `GROQ_API_KEY`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `OPENROUTER_API_KEY`, `PROJECTS_TEMPERATURE` |
 | Jobs | `SERPAPI_KEY`, `SERPAPI_LOCATION`, `DATA_SOURCE` (`demo`\|`live`), `JOB_CACHE_HOURS` |
+| Explore | `MARKET_PAGES_PER_NICHE` (searches per refresh = pages × 6 niches), `MARKET_REFRESH_DAYS`, `SUPPLY_REFRESH_DAYS`; `GITHUB_TOKEN` speeds up the supply refresh |
 | Profile sources | `GITHUB_TOKEN`, `GITLAB_TOKEN`, `STACKEXCHANGE_KEY`, `KAGGLE_API_TOKEN` (or `KAGGLE_USERNAME` + `KAGGLE_KEY`) |
 | Storage & accounts | `DB_PATH`, `SESSION_TTL_HOURS`, `AUTH_TOKEN_HOURS` |
 | Access | `CORS_ORIGINS` (browser origins), `API_KEYS` (protects `/v1` with `X-API-Key`) |
@@ -378,7 +391,7 @@ All settings are optional. The full list is in `backend/.env.example`.
 | Limitation | Next step |
 |---|---|
 | Accounts, analyses and caches are lost on every Render restart. | Move the account block of `db.py` (and optionally caches) to a hosted database. |
-| Explore shows illustrative figures; there's no real data on developer supply. | Show live demand from SerpAPI postings; keep sample supply clearly labelled or remove it. |
+| Explore's figures are samples, not totals. Demand counts the postings fetched (12 searches per refresh). Supply counts GitHub accounts whose profile location names a Malaysian state, by main language, so cybersecurity can't be measured. | Keep saying so on the map, and add sources as quotas allow. |
 | Contribute (login, submissions, rewards) is mocked in the browser. | Connect it to `/api/auth/*` and add submission endpoints. |
 | The free model tiers have per-minute and daily limits. | The cache and provider fallback absorb most of it; paid tiers if usage grows. |
 | The root `README.md`, root `CLAUDE.md`, `idea.txt`, slides and `backend/app/api.py` are out of date. | Replace the root README with this document and retire or update the rest. |
