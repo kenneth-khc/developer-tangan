@@ -8,7 +8,7 @@ import { api, type Community, type EventItem, type MarketStatus, type StaticData
 import { dateLabel, today } from "@/lib/format"
 import { LIVE_LABELS, SAMPLE_LABELS, exploreComposition, exploreFormat, exploreHex, exploreMetricValue, exploreNicheColors, exploreRow, exploreScales, exploreSigned, exploreStacked, type Metric } from "@/lib/explore-map/helpers"
 import { prepareExploreGeometry, type ExploreGeometry, type ExploreScene } from "@/lib/explore-map/scene"
-import { LATEST_PERIOD, allocateSampleDistricts, districtWorkforce, explorePeriods, liveRows, postingsFor, sampleHistory, totalDevelopers } from "@/lib/explore-data"
+import { LATEST_PERIOD, allocateSampleDistricts, districtWorkforce, explorePeriods, liveRows, postingsFor, sampleHistory, shareRows, totalDevelopers } from "@/lib/explore-data"
 import { cn } from "@/lib/utils"
 import { ExploreMap } from "@/components/explore/ExploreMap"
 import { LiveEvidence, SampleEvidence, Swatch, type LiveSupply, type Place } from "@/components/explore/Evidence"
@@ -26,7 +26,7 @@ import { BlurFade } from "@/components/ui/blur-fade"
 
 type Detail = { title: string; meta: string; body: string; chips: string[] }
 const POLL_MS = 4000
-const LIVE_METRICS: Metric[] = ["supply", "demand", "ratio"]
+const LIVE_METRICS: Metric[] = ["supply", "demand", "gap"]
 const dayLabel = (seconds: number) => new Date(seconds * 1000).toLocaleDateString("en-MY", { day: "numeric", month: "short" })
 
 /** Loads a backend feed while `enabled`, and polls it while the backend reports it's refreshing. */
@@ -105,6 +105,7 @@ export function Explore({ data, events, live, active, notify }: {
   const demandOn = !!market && market.status !== "disabled" && !marketFeed.error
   const supplyOn = !!supply && supply.status !== "empty" && !supplyFeed.error
   const pending = (!market && !marketFeed.error) || (!supply && !supplyFeed.error)
+  const workforce = supplyOn ? supply!.workforce : null
   const mode: "live" | "sample" = live && (demandOn || supplyOn || pending) ? "live" : "sample"
   const postings = useMemo(() => (mode === "live" && demandOn ? market?.postings ?? [] : []), [mode, demandOn, market])
   const labels = mode === "live" ? LIVE_LABELS : SAMPLE_LABELS
@@ -114,13 +115,15 @@ export function Explore({ data, events, live, active, notify }: {
   )
 
   // ---- Figures ----
+  // Timeline: sample mode only (12 illustrative quarters). Live figures are today's snapshot (GitHub and job postings
+  // have no history), so live mode has no timeline.
   const [period, setPeriod] = useState(LATEST_PERIOD)
   const [playing, setPlaying] = useState(false)
   const [selected, setSelected] = useState("all")
   const [niche, setNiche] = useState("all")
   const [sampleMetric, setSampleMetric] = useState<Metric>("gap")
   const [liveMetric, setLiveMetric] = useState<Metric>("supply")
-  const liveAvailable: Record<Metric, boolean> = { supply: supplyOn || pending, demand: demandOn || pending, gap: false, ratio: (supplyOn && demandOn) || pending }
+  const liveAvailable: Record<Metric, boolean> = { supply: supplyOn || pending, demand: demandOn || pending, gap: (supplyOn && demandOn) || pending }
   const metric: Metric =
     mode === "sample" ? sampleMetric : liveAvailable[liveMetric] ? liveMetric : LIVE_METRICS.find((m) => liveAvailable[m]) ?? "supply"
   const setMetric = (value: Metric) => (mode === "sample" ? setSampleMetric(value) : setLiveMetric(value))
@@ -136,26 +139,25 @@ export function Explore({ data, events, live, active, notify }: {
     return { rows, history: [rows] }
   }, [postings, supplyOn, supply, niches, data.states, geometry])
   const rows = mode === "live" ? liveFigures.rows : sample[period]
-  const history = mode === "live" ? liveFigures.history : sample
   const counts = rows.get(selected) ?? rows.get("all")!
   const previous = mode === "sample" && period > 0 ? sample[period - 1].get(selected) ?? null : null
+  // What the map, key and list draw: live gap compares shares of Malaysia's totals, not raw counts in different units.
+  const liveGap = useMemo(() => shareRows(liveFigures.rows, unmeasured, nicheIndex), [liveFigures.rows, unmeasured, nicheIndex])
+  const mapRows = mode === "live" && metric === "gap" ? liveGap : rows
+  const mapHistory = mode === "live" ? [mapRows] : sample
+  const mapCounts = mapRows.get(selected) ?? mapRows.get("all")!
 
   useEffect(() => {
-    if (!playing) return
-    const timer = setInterval(() => {
-      setPeriod((p) => {
-        if (p >= LATEST_PERIOD) {
-          setPlaying(false)
-          return p
-        }
-        return p + 1
-      })
+    if (!playing || period >= LATEST_PERIOD) return
+    const timer = setTimeout(() => {
+      setPeriod(period + 1)
+      if (period + 1 >= LATEST_PERIOD) setPlaying(false)
     }, 900)
-    return () => clearInterval(timer)
-  }, [playing])
+    return () => clearTimeout(timer)
+  }, [playing, period])
   function togglePlay() {
     if (playing) return setPlaying(false)
-    if (period === LATEST_PERIOD) setPeriod(0)
+    if (period >= LATEST_PERIOD) setPeriod(0)
     setPlaying(true)
   }
 
@@ -193,7 +195,6 @@ export function Explore({ data, events, live, active, notify }: {
   const nicheUnmeasured = nicheIndex >= 0 && unmeasured.has(nicheIndex)
 
   // Live supply for the selected region: developers (all languages), the niche's developers, OpenDOSM workforce.
-  const workforce = supplyOn ? supply!.workforce : null
   const districtEmployed = useMemo(() => districtWorkforce(geometry, workforce), [geometry, workforce])
   const liveSupply: LiveSupply = (() => {
     const series = workforce
@@ -212,9 +213,17 @@ export function Explore({ data, events, live, active, notify }: {
       workforce: employed,
       workforceLabel: `employed workforce${when ? `, ${when}` : ""} (OpenDOSM)`,
       series,
+      quarter: (series?.quarters.length ?? 1) - 1,
     }
   })()
-  const ratioValue = exploreMetricValue(exploreRow(counts, nicheIndex), "ratio")
+  // Live gap for the panel, from totals: the region's share of Malaysia's postings minus its share of its developers.
+  const shareGap = (() => {
+    const region = exploreRow(counts, nicheIndex)
+    const national = exploreRow(rows.get("all")!, nicheIndex)
+    return national.demand > 0 && national.supply > 0
+      ? Math.round((region.demand / national.demand - region.supply / national.supply) * 1000) / 10
+      : null
+  })()
 
   return (
     <div className="grid gap-6">
@@ -234,8 +243,8 @@ export function Explore({ data, events, live, active, notify }: {
           <Info />
           <AlertTitle>Live demand is off</AlertTitle>
           <AlertDescription>
-            {market.message || marketFeed.error} Supply (GitHub developers and OpenDOSM workforce) is still live; Demand and Postings per 1k devs need
-            job postings.
+            {market.message || marketFeed.error} Supply (GitHub developers and OpenDOSM workforce) is still live; Demand and Gap need job
+            postings.
           </AlertDescription>
         </Alert>
       )}
@@ -305,8 +314,8 @@ export function Explore({ data, events, live, active, notify }: {
               niches={niches}
               labels={labels}
               unmeasured={unmeasured}
-              rows={rows}
-              history={history}
+              rows={mapRows}
+              history={mapHistory}
               selected={selected}
               metric={metric}
               nicheIndex={nicheIndex}
@@ -356,7 +365,7 @@ export function Explore({ data, events, live, active, notify }: {
             </ExploreMap>
           </div>
 
-          <MapKey niches={niches} counts={counts} metric={metric} nicheIndex={nicheIndex} unmeasured={unmeasured} />
+          <MapKey niches={niches} counts={mapCounts} metric={metric} nicheIndex={nicheIndex} unmeasured={unmeasured} />
 
           <div
             className={cn(
@@ -379,11 +388,7 @@ export function Explore({ data, events, live, active, notify }: {
                 <TabsList aria-label="Map metric" className="w-full">
                   <TabsTrigger value="supply" disabled={mode === "live" && !liveAvailable.supply}>Supply</TabsTrigger>
                   <TabsTrigger value="demand" disabled={mode === "live" && !liveAvailable.demand}>Demand</TabsTrigger>
-                  {mode === "sample" ? (
-                    <TabsTrigger value="gap">Gap</TabsTrigger>
-                  ) : (
-                    <TabsTrigger value="ratio" disabled={!liveAvailable.ratio}>Per dev</TabsTrigger>
-                  )}
+                  <TabsTrigger value="gap" disabled={mode === "live" && !liveAvailable.gap}>Gap</TabsTrigger>
                 </TabsList>
               </Tabs>
               {mode === "live" && (
@@ -392,8 +397,7 @@ export function Explore({ data, events, live, active, notify }: {
                     {
                       supply: "GitHub profiles that list a location here, by main language. Cybersecurity has no language signal, so it isn't counted.",
                       demand: "Live Google Jobs postings for each niche, placed by their location.",
-                      ratio: "Live postings per 1,000 GitHub developers in the same niches: higher means more openings for each developer.",
-                      gap: "",
+                      gap: "Each region's share of Malaysia's live postings minus its share of Malaysia's GitHub developers, in percentage points. Above 0: more openings than its developer base would suggest.",
                     }[metric]
                   }
                 </p>
@@ -421,7 +425,7 @@ export function Explore({ data, events, live, active, notify }: {
                     }
                   />
                   <Fact label="Live postings" value={demandOn ? total("demand").toLocaleString() : "—"} />
-                  <Fact label="Postings per 1k devs" value={demandOn && supplyOn && !nicheUnmeasured ? ratioValue.toLocaleString() : "—"} />
+                  <Fact label="Gap (share of postings − share of developers)" value={demandOn && supplyOn && !nicheUnmeasured && shareGap != null ? `${exploreSigned(shareGap)} pts` : "—"} />
                   <Fact label="Employed workforce (OpenDOSM)" value={liveSupply.workforce?.toLocaleString() ?? "—"} />
                 </dl>
               )}
@@ -430,7 +434,7 @@ export function Explore({ data, events, live, active, notify }: {
                 <p className="pt-1 text-xs text-muted-foreground">{unplaced === 1 ? "1 posting only says" : `${unplaced} postings only say`} "Malaysia" or {unplaced === 1 ? "is" : "are"} remote: counted here, but on no state.</p>
               )}
             </div>
-            {exploreStacked(nicheIndex, metric) && <Composition niches={niches} counts={counts} metric={metric} labels={labels} unmeasured={unmeasured} />}
+            {exploreStacked(nicheIndex, metric) && <Composition niches={niches} counts={mapCounts} metric={metric} labels={labels} unmeasured={unmeasured} />}
           </div>
 
           <p className="explore-map-credit px-4 text-[11px] text-muted-foreground">
@@ -477,7 +481,7 @@ export function Explore({ data, events, live, active, notify }: {
         </Card>
       </BlurFade>
 
-      <RegionList geometry={geometry} states={data.states} rows={rows} metric={metric} labels={labels} nicheIndex={nicheIndex} selected={selected} onSelect={setSelected} />
+      <RegionList geometry={geometry} states={data.states} rows={mapRows} metric={metric} labels={labels} nicheIndex={nicheIndex} selected={selected} onSelect={setSelected} />
 
       <Directory data={data} events={publicEvents} onEvent={showEvent} onCommunity={showCommunity} />
 
@@ -545,7 +549,6 @@ function MapKey({ niches, counts, metric, nicheIndex, unmeasured }: {
         <>
           {exploreScales[metric].map(([label, color]) => chip(label, color))}
           {metric !== "demand" && nicheIndex >= 0 && unmeasured.has(nicheIndex) && <span>GitHub can't measure this niche, so the map shows no developers.</span>}
-          {metric === "ratio" && nicheIndex < 0 && unmeasured.size > 0 && <span>All niches leaves out Cybersecurity, which has no developer count.</span>}
         </>
       ) : (
         <>
@@ -673,7 +676,7 @@ function RegionList({ geometry, states, rows, metric, labels, nicheIndex, select
                     </span>
                     <span className="h-1.5 overflow-hidden rounded-full bg-muted">
                       <span
-                        className={cn("block h-full rounded-full", metric === "gap" && region.value < 0 ? "bg-blue-500" : metric === "gap" ? "bg-rose-500" : metric === "demand" ? "bg-amber-500" : metric === "ratio" ? "bg-purple-400" : "bg-teal-500")}
+                        className={cn("block h-full rounded-full", metric === "gap" && region.value < 0 ? "bg-blue-500" : metric === "gap" ? "bg-rose-500" : metric === "demand" ? "bg-amber-500" : "bg-teal-500")}
                         style={{ width: `${(Math.abs(region.value) / max) * 100}%` }}
                       />
                     </span>

@@ -15,7 +15,7 @@ interface Props {
   niches: string[]
   /** Metric names for the tooltip and HUD (sample and live data name them differently). */
   labels: Record<Metric, string>
-  /** Niche indices with no supply measure, left out of all-niche ratios. */
+  /** Niche indices with no supply measure, left out of all-niche totals. */
   unmeasured: Set<number>
   rows: Rows
   history: Rows[]

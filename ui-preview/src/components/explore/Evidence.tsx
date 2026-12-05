@@ -123,10 +123,13 @@ export interface LiveSupply {
   developers: number | null
   /** Developers in the selected niche (null: not measurable on GitHub, or no data). */
   nicheDevelopers: number | null
-  /** OpenDOSM employed workforce: the region's latest figure, its label, and a 12-quarter series (state/national). */
+  /** OpenDOSM employed workforce: the region's figure for the timeline's quarter, its label, and a 12-quarter series
+   * (state/national). */
   workforce: number | null
   workforceLabel: string
   series: { quarters: string[]; values: (number | null)[]; label: string } | null
+  /** The timeline's quarter, an index into series.quarters. */
+  quarter: number
 }
 
 export function LiveEvidence({ data, events, place, nicheIndex, postings, demandOn, supply, onEvent }: {
@@ -220,8 +223,8 @@ function SupplyEvidence({ supply, niche, place }: { supply: LiveSupply; niche: s
   const ictShare = ict?.info_comm_employees && ict.formal_employees ? (ict.info_comm_employees / ict.formal_employees) * 100 : null
   const values = supply.series?.values.filter((v): v is number => v != null) ?? []
   const first = values[0]
-  const last = values.at(-1)
-  const yearAgo = supply.series ? supply.series.values.at(-5) : null
+  const last = supply.series?.values[supply.quarter] ?? null
+  const yearAgo = supply.series && supply.quarter >= 4 ? supply.series.values[supply.quarter - 4] : null
 
   return (
     <>
@@ -253,9 +256,11 @@ function SupplyEvidence({ supply, niche, place }: { supply: LiveSupply; niche: s
       {supply.series && values.length > 1 && (
         <>
           <Label icon={<Building2 className="size-3.5" />}>Employed workforce · {supply.series.label}</Label>
-          <WorkforceChart quarters={supply.series.quarters} values={supply.series.values} />
+          <WorkforceChart quarters={supply.series.quarters} values={supply.series.values} current={supply.quarter} />
           <Muted>
-            {supply.series.quarters[0]} → {supply.series.quarters.at(-1)}: {first?.toLocaleString()} → {last?.toLocaleString()} employed
+            {supply.quarter > 0
+              ? `${supply.series.quarters[0]} → ${supply.series.quarters[supply.quarter]}: ${first?.toLocaleString()} → ${last?.toLocaleString() ?? "—"} employed`
+              : `${supply.series.quarters[0]}: ${last?.toLocaleString() ?? "—"} employed`}
             {yearAgo && last ? ` (${last >= yearAgo ? "+" : "−"}${Math.abs(((last - yearAgo) / yearAgo) * 100).toFixed(1)}% in a year)` : ""}.
             {place.district && ` Quarterly figures are for ${place.state}; the district figure is ${workforce?.district_year}.`}
           </Muted>
@@ -285,7 +290,7 @@ function SupplyEvidence({ supply, niche, place }: { supply: LiveSupply; niche: s
 const monthLabel = (month: string | null | undefined) =>
   month ? new Date(`${month}-15`).toLocaleDateString("en-MY", { month: "long", year: "numeric" }) : "latest month"
 
-function WorkforceChart({ quarters, values }: { quarters: string[]; values: (number | null)[] }) {
+function WorkforceChart({ quarters, values, current }: { quarters: string[]; values: (number | null)[]; current: number }) {
   const present = values.filter((v): v is number => v != null)
   const min = Math.min(...present)
   const max = Math.max(...present)
@@ -297,7 +302,7 @@ function WorkforceChart({ quarters, values }: { quarters: string[]; values: (num
           <span
             key={quarters[index]}
             title={`${quarters[index]}: ${value?.toLocaleString() ?? "no data"}`}
-            className={cn("flex-1 rounded-t-sm bg-teal-500/70 dark:bg-teal-400/60", index === values.length - 1 && "bg-teal-500 dark:bg-teal-400")}
+            className={cn("flex-1 rounded-t-sm bg-teal-500/70 dark:bg-teal-400/60", index === current && "bg-teal-500 ring-2 ring-teal-500/40 dark:bg-teal-400")}
             style={{ height: value == null || max === floor ? "2px" : `${Math.max(4, ((value - floor) / (max - floor)) * 100)}%` }}
           />
         ))}

@@ -218,6 +218,29 @@ export function liveRows(
   return rows
 }
 
+/** Live gap in comparable units: a region's share of Malaysia's postings minus its share of Malaysia's GitHub developers,
+ * in percentage points (one decimal). For one niche, shares of that niche's national totals. For all niches (niche = -1),
+ * shares of the all-niche totals, so the niches' pieces add up to the region's overall gap. Unmeasured niches stay 0. */
+export function shareRows(rows: Rows, unmeasured: Set<number>, niche: number): Rows {
+  const national = rows.get("all")!
+  const measured = national.filter((_, index) => !unmeasured.has(index))
+  const totals = (index: number) =>
+    niche >= 0
+      ? national[index]
+      : { demand: measured.reduce((sum, row) => sum + row.demand, 0), supply: measured.reduce((sum, row) => sum + row.supply, 0) }
+  const share = (value: number, total: number) => (total > 0 ? Math.round((value / total) * 1000) / 10 : 0)
+  return new Map(
+    [...rows].map(([id, counts]): [string, Counts[]] => [
+      id,
+      counts.map((row, index) =>
+        unmeasured.has(index)
+          ? { demand: 0, supply: 0 }
+          : { demand: share(row.demand, totals(index).demand), supply: share(row.supply, totals(index).supply) },
+      ),
+    ]),
+  )
+}
+
 /** Developers across all languages (not just the niche ones) for a region, matching how districts are estimated. */
 export function totalDevelopers(supply: SupplyStatus | null, geometry: ExploreGeometry | null, regionId: string): number | null {
   const github = supply?.github
