@@ -1,4 +1,4 @@
-// Offline stand-ins for the backend: the seeded static data (backend/app/seed/static.json) and a browser-side
+// Offline stand-ins for the backend: the seeded static data (job-fit-backend/app/seed/static.json) and a browser-side
 // analysis that adapts one of the seed's canned assessments to the user's input.
 import seed from "@/data/static.json"
 import type { AnalysisStatus, AssessmentResult, Evidence, Platform, Skill, StaticData, Tier } from "@/lib/api"
@@ -7,7 +7,7 @@ type SeedSkill = Omit<Skill, "next_steps" | "evidence"> & { evidence: Omit<Evide
 type SeedAssessment = Omit<AssessmentResult, "seniority" | "skills"> & { skills: SeedSkill[] }
 const SEED = seed as unknown as Omit<StaticData, "retired_platforms"> & { assessments: Record<string, SeedAssessment> }
 
-// Mirrors RETIRED_PLATFORMS in backend/app/scrapers/registry.py.
+// Mirrors RETIRED_PLATFORMS in job-fit-backend/app/scrapers/registry.py.
 const RETIRED_PLATFORMS: StaticData["retired_platforms"] = [
   {
     name: "picoCTF",
@@ -32,7 +32,7 @@ export const MOCK_STATIC: StaticData = {
   rewards: SEED.rewards,
 }
 
-// Mirrors STAGES in backend/app/pipeline.py.
+// Mirrors STAGES in job-fit-backend/app/pipeline/pipeline.py.
 const STAGES: [string, string][] = [
   ["scrape", "Fetching your public profiles…"],
   ["understand", "Reading the job requirements…"],
