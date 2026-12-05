@@ -1,0 +1,116 @@
+"""The /api routes for the DeveloperTangan frontend (ui-preview/src/lib/api.ts): the same contract the old
+backend/ served. Analyses run as in-process asyncio tasks and are polled, so run a single uvicorn worker.
+
+Errors on /api use FastAPI's `{"detail": "..."}` (what the frontend reads); /v1 keeps `{"error": {...}}`.
+"""
+
+import asyncio
+import os
+import uuid
+from typing import Literal
+
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+
+from app.pipeline.pipeline import STAGE_LABELS, STAGES, AnalysisInput
+from app.pipeline.result import AnalysisCreated, AnalysisStatus, StageStatus
+from app.scrapers.registry import MAX_PROFILES, RETIRED_PLATFORMS
+
+router = APIRouter(prefix="/api", tags=["frontend"])
+MAX_RESUME_BYTES = 5 * 1024 * 1024
+RESUME_TYPES = (".pdf", ".docx", ".txt", ".md")
+INTERNAL_STATIC = ("resources", "demo_jobs")  # catalogs the pipeline uses; not served
+
+
+@router.get("/health")
+async def health(request: Request) -> dict:
+    state = request.app.state
+    settings, llm = state.settings, state.llm
+    tasks = ("understand", "assess", "projects", "rank_jobs")
+    return {
+        "status": "ok",
+        "llm": {
+            "configured": all(llm.available(t) for t in tasks),
+            "providers": {t: llm.labels(t) for t in tasks},
+            "config_problems": state.services.ai.config_problems,
+        },
+        "data_source": settings.default_source,
+        "serpapi_configured": bool(settings.serpapi_key),
+        "kaggle_configured": settings.kaggle_configured or bool(os.getenv("KAGGLE_API_TOKEN")),
+        "github_token_configured": bool(settings.github_token or os.getenv("GITHUB_TOKEN")),
+    }
+
+
+@router.get("/static")
+async def static_data(request: Request) -> dict:
+    """Seeded app data (seed/static.json) in the shape the frontend expects, minus the canned assessments."""
+    data = {k: v for k, v in request.app.state.db.all_static().items() if not k.startswith("_")}
+    for key in INTERNAL_STATIC:
+        data.pop(key, None)
+    data["retired_platforms"] = list(RETIRED_PLATFORMS)
+    return data
+
+
+@router.post("/analyze", status_code=202, response_model=AnalysisCreated)
+async def analyze(
+    request: Request,
+    profiles: str = Form(""),
+    job: str = Form(...),
+    location: str = Form("all"),
+    resume: UploadFile | None = File(None),
+    source: Literal["demo", "live"] | None = Form(None, description="Jobs: live (SerpAPI) or demo (seeded). "
+                                                                    "Default: DATA_SOURCE"),
+) -> AnalysisCreated:
+    lines = [line.strip() for line in profiles.splitlines() if line.strip()]
+    has_resume = resume is not None and bool(resume.filename)
+    if not lines and not has_resume:
+        raise HTTPException(422, "Add at least one public profile link or a resume.")
+    if len(lines) > MAX_PROFILES:
+        raise HTTPException(422, f"Add at most {MAX_PROFILES} profile links.")
+    if not job.strip():
+        raise HTTPException(422, "Add a target job or a short description of the role.")
+
+    resume_payload = None
+    if has_resume:
+        if not resume.filename.lower().endswith(RESUME_TYPES):
+            raise HTTPException(422, "Upload your resume as a PDF, DOCX or TXT file.")
+        data = await resume.read(MAX_RESUME_BYTES + 1)
+        if len(data) > MAX_RESUME_BYTES:
+            raise HTTPException(413, "Resume must be 5 MB or smaller.")
+        resume_payload = (resume.filename, data)
+
+    state = request.app.state
+    state.db.purge_expired(state.settings.session_ttl_hours)
+    analysis_id = uuid.uuid4().hex
+    state.db.create_analysis(analysis_id)
+    inp = AnalysisInput(lines, job, location, resume_payload, source or state.settings.default_source)
+    task = asyncio.create_task(state.pipeline.run(analysis_id, inp))
+    state.tasks.add(task)  # keep a reference so the task is not garbage-collected
+    task.add_done_callback(state.tasks.discard)
+    return AnalysisCreated(id=analysis_id)
+
+
+@router.get("/analyze/{analysis_id}", response_model=AnalysisStatus)
+async def analysis_status(analysis_id: str, request: Request) -> AnalysisStatus:
+    row = request.app.state.db.get_analysis(analysis_id)
+    if row is None:
+        raise HTTPException(404, "Analysis not found or expired.")
+    keys = [key for key, _ in STAGES]
+    current = keys.index(row["stage"]) if row["stage"] in keys else (len(keys) if row["status"] == "done" else -1)
+    stages = [
+        StageStatus(
+            key=key,
+            label=label,
+            state="done" if i < current else "running" if i == current and row["status"] == "running" else "pending",
+        )
+        for i, (key, label) in enumerate(STAGES)
+    ]
+    return AnalysisStatus(
+        id=analysis_id,
+        status=row["status"],
+        stage=row["stage"],
+        stage_label=STAGE_LABELS.get(row["stage"]) if row["stage"] else None,
+        stages=stages,
+        warnings=row["warnings"],
+        error=row["error"],
+        result=row["result"],
+    )

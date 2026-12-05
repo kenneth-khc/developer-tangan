@@ -1,0 +1,30 @@
+[project]
+name = "profile-analyzer"
+version = "0.1.0"
+description = "Parse GitHub, websites and resumes into one profile and score it against a target job; the DeveloperTangan backend"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi",
+    "opentelemetry-api<1.46",  # fastapi 0.165 telemetry breaks with 1.46 (get_logger signature)
+    "uvicorn",
+    "httpx",
+    "pydantic>=2",
+    "python-multipart",
+    "beautifulsoup4",
+    "pypdf",
+    "python-docx",
+    # the /api pipeline (the DeveloperTangan frontend)
+    "langchain-core",
+    "langchain-openai",  # every model is called through ChatOpenAI (OpenAI-compatible APIs)
+    "trafilatura",  # readable text from any page (CTFtime, itch.io, Credly, Devpost, job postings)
+    "pydantic-settings",
+    "python-dotenv",
+]
+
+[dependency-groups]
+dev = ["pytest", "pytest-asyncio", "respx"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+pythonpath = [".", "tests"]
+testpaths = ["tests"]
