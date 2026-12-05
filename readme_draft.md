@@ -48,7 +48,7 @@ go into more detail, this document links to them.
 | `frontend/` | **Current** | The web app (React + Vite + Tailwind + shadcn/ui + Magic UI). Deployed as the static site. |
 | `render.yaml` | **Current** | Render Blueprint that deploys both services. |
 | `map-demo/` | Tool | Offline Malaysia map generator (`map.py`, needs shapely) and a standalone demo. Synthetic data. |
-| `docs/idea.txt`, `docs/summary.txt`, `docs/slide_ok.html` | Stale | Original spec, an old summary and the pitch deck. They describe a local Ollama model, which is no longer used. |
+| `docs/idea.txt`, `docs/slide_ok.html` | Stale | Original spec and pitch deck. They describe a local Ollama model, which is no longer used. |
 | `CLAUDE.md`, `README.md` (root) | Stale | Describe the old Ollama backend. `backend/CLAUDE.md` is the accurate guide. |
 | `backend/app/api.py` | Unused | An older copy of the `/api` routes; `main.py` doesn't include it (the live routes are in `web.py`). |
 

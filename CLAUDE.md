@@ -16,7 +16,7 @@ students and graduates.
 
 **Pitch wording:** "free-tier cloud models (Groq, Cloudflare Workers AI, OpenRouter) with automatic fallback, and a
 rule-based matcher if they're all unavailable; your name and contact details are never sent to a model." Not "a
-local LLM" or Ollama: `docs/idea.txt`, `docs/summary.txt` and the slides still say that and are stale.
+local LLM" or Ollama: `docs/idea.txt` and the slides still say that and are stale.
 
 Design references: `docs/developertangan-user-flow-new.md` (the user flow and verification design), `docs/idea.txt`
 (the original spec), `docs/slide_ok.html` (the pitch deck), `readme_draft.md` (an architecture overview draft).
@@ -28,8 +28,8 @@ frontend/     THE WEB APP. React 19 + TypeScript + Vite, Tailwind v4, shadcn/ui,
               bundled dummy data; deployed as a static site. Details in frontend/README.md.
 backend/      FastAPI service: /api for the web app, /v1 for programs. Free cloud LLMs through LangChain
               with_fallbacks, BM25 RAG, rules fallback. See backend/CLAUDE.md, README.md, DEPLOY.md.
-docs/         Design docs: the user flow, the original spec (idea.txt), an old summary, the pitch deck
-              (slide_ok.html) and the original background pattern SVGs.
+docs/         Design docs: the user flow, the original spec (idea.txt), the pitch deck (slide_ok.html)
+              and the original background pattern SVGs.
 map-demo/     Offline Malaysia map generator (map.py, needs shapely) and a standalone demo. Synthetic data.
 render.yaml   Render Blueprint: backend as `developer-tangan-api`, frontend/ as the `developer-tangan` static site.
 ```
