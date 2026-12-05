@@ -34,8 +34,10 @@ cd ../ui-preview && npm install && npm run dev   # → http://localhost:5173, Vi
 app/main.py         lifespan (settings, SQLite, seed, shared httpx client, LLM, Pipeline), /v1 routes, build_profile,
                     error handlers: {"detail"} on /api, {"error": {...}} on /v1
 app/web.py          the /api router: health, static, analyze (202) and analyze/{id} (polling)
+app/auth.py         /api/auth/* and /api/me*: email + password accounts, bearer tokens, saved profile links
 app/config.py       pydantic-settings for /api (SERPAPI_*, DATA_SOURCE, DB_PATH, CORS_ORIGINS, ...); load_env() reads .env
-app/db.py           SQLite: static_data, analyses, documents, chunks, job_cache, llm_cache (purged after SESSION_TTL_HOURS)
+app/db.py           SQLite: static_data, analyses, documents, chunks, job_cache, llm_cache (purged after SESSION_TTL_HOURS);
+                    users, auth_tokens, user_links (not purged; tokens expire after AUTH_TOKEN_HOURS)
 app/seed/           static.json (platforms, niches, events, resources, demo jobs, ...) + seed.py (re-seeds on change)
 app/pipeline/       pipeline.py (stages + grounding rules), documents.py (parser output → RAG documents),
                     rules_fallback.py (FitReport → /api result), prompts.py, llm_schemas.py, result.py (the /api contract)
@@ -59,6 +61,12 @@ tests/              conftest.py: canned HTTP router, FakeLLM, mock_github(respx_
 | `GET /api/static` | | seed lists (`platforms, states, niches, events, communities, institutions, rewards, sample, ...`) + `retired_platforms` |
 | `POST /api/analyze` | multipart: `profiles` (newline-separated links, max 12), `job` (text, a URL or just a role), `location` (a state, `all` or `Online`), `resume` (PDF/DOCX/TXT, ≤ 5 MB), optional `source` (`demo`\|`live`) | `202 {id}` |
 | `GET /api/analyze/{id}` | | `{id, status: queued\|running\|done\|error, stage, stage_label, stages[{key,label,state: pending\|running\|done}], warnings[], error, result}` |
+| `POST /api/auth/signup` | JSON `{email, password, name?}` (password 8–128 chars) | `201 {token, user: {id, email, name}}`; 409 email taken |
+| `POST /api/auth/login` | JSON `{email, password}` | `{token, user}`; 401 wrong email or password (one message for both); 429 after 5 failures for an email in 15 min |
+| `POST /api/auth/logout` | Bearer | `204` |
+| `GET /api/me` | Bearer | `{user, links: [{url, platform, added_at, last_used_at}]}` |
+| `GET /api/me/links` | Bearer | `{links: [...]}`, most recently used first |
+| `PUT /api/me/links` | Bearer, JSON `{links: [url, ...]}` (max 20; replaces the list, `[]` clears it) | `{links: [...]}`; 422 for a non-link or LinkedIn/Indeed/JobStreet |
 
 - **Inputs.** You need at least one link or a resume.
 - **Links.** Routed on the server (`route_urls`): GitHub, GitLab, Stack Overflow, Codeforces, Hugging Face and Kaggle go to the parsers, LeetCode to its GraphQL scraper, and any other host to the generic page reader (CTFtime, itch.io, Credly, Devpost, personal sites).
@@ -67,6 +75,14 @@ tests/              conftest.py: canned HTTP router, FakeLLM, mock_github(respx_
 - **Location** only changes the jobs search (`"{title} {state}"`; `Online` asks for remote postings).
 - **Errors** are `{"detail": "..."}` (422 validation, 413 resume too large, 404 unknown or expired id). A failed run is `status: "error"` with `error` set.
 - **Stages:** `scrape, understand, index, assess, projects, resources, jobs`.
+- **Accounts** (`app/auth.py`). Send the token from signup/login as `Authorization: Bearer <token>`.
+  - **Saved links:** `PUT /api/me/links` sets them. `POST /api/analyze` with a valid token also saves the analysis's links
+    (the 20 most recently used are kept). A missing or bad token there is ignored: the analysis runs anonymously.
+  - **Temporary:** accounts live in the same SQLite file as analyses, which is under /tmp on Render, so a restart,
+    redeploy or wake from sleep deletes them all. On a 401 (`Log in again.`), drop the stored token and show login.
+  - **Storage:** passwords are scrypt hashes; only a SHA-256 of each token is stored. Tokens expire after
+    `AUTH_TOKEN_HOURS` (default 168). Account emails and names never reach the pipeline or a model.
+  - **Later:** to make accounts outlive restarts, move the account block of `app/db.py` to a hosted database.
 
 ### Result (`app/pipeline/result.py` `AssessmentResult`, exactly ui-preview's `AssessmentResult`)
 

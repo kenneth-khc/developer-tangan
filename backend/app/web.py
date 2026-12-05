@@ -11,6 +11,7 @@ from typing import Literal
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 
+from app.auth import LINKS_PER_USER, OptionalSession, usable_links
 from app.pipeline.pipeline import STAGE_LABELS, STAGES, AnalysisInput
 from app.pipeline.result import AnalysisCreated, AnalysisStatus, StageStatus
 from app.scrapers.registry import MAX_PROFILES, RETIRED_PLATFORMS
@@ -59,7 +60,10 @@ async def analyze(
     resume: UploadFile | None = File(None),
     source: Literal["demo", "live"] | None = Form(None, description="Jobs: live (SerpAPI) or demo (seeded). "
                                                                     "Default: DATA_SOURCE"),
+    session: OptionalSession = None,
 ) -> AnalysisCreated:
+    """With a valid `Authorization: Bearer <token>`, the profile links are also saved to your account
+    (GET /api/me/links). Without one, or with an expired one, the analysis runs anonymously."""
     lines = [line.strip() for line in profiles.splitlines() if line.strip()]
     has_resume = resume is not None and bool(resume.filename)
     if not lines and not has_resume:
@@ -79,6 +83,8 @@ async def analyze(
         resume_payload = (resume.filename, data)
 
     state = request.app.state
+    if session is not None and (links := usable_links(lines)):
+        state.db.touch_links(session.user["id"], links, keep=LINKS_PER_USER)
     state.db.purge_expired(state.settings.session_ttl_hours)
     analysis_id = uuid.uuid4().hex
     state.db.create_analysis(analysis_id)

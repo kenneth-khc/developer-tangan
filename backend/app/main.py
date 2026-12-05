@@ -61,6 +61,7 @@ from app.db import Database
 from app.llm.client import LLM
 from app.pipeline.pipeline import Pipeline
 from app.seed.seed import seed
+from app.auth import router as auth_router
 from app.web import router as web_router
 
 API_VERSION = "1"
@@ -567,6 +568,7 @@ async def job_parse(job: JobIn, services: Annotated[Services, Depends(get_servic
 
 app.include_router(v1)
 app.include_router(web_router)
+app.include_router(auth_router)
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 

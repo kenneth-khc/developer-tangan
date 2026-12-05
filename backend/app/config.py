@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     # Temporary store
     db_path: Path = BACKEND_DIR / "data" / "developer_tangan.db"
     session_ttl_hours: float = 6.0
+    auth_token_hours: float = 168.0  # login tokens (app/auth.py); a restart that wipes the database ends them sooner
 
     # Scraping
     http_timeout: float = 20.0

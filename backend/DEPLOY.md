@@ -10,7 +10,7 @@ Free tiers change often. The limits below were checked against each provider's o
 
 | Component | Default cost | Limits on the free tier | If it's unavailable or runs out |
 |---|---|---|---|
-| Hosting: Render free web service | $0 | 512 MB RAM, 750 hours/month, **sleeps after 15 min idle** (first request then takes about 1 min), local files lost on restart | — (only temporary analyses and caches are stored, in SQLite under /tmp; a restart clears them) |
+| Hosting: Render free web service | $0 | 512 MB RAM, 750 hours/month, **sleeps after 15 min idle** (first request then takes about 1 min), local files lost on restart | — (only temporary analyses, caches and **user accounts** are stored, in SQLite under /tmp; a restart clears them, so users must sign up again) |
 | Live jobs: SerpAPI free plan | $0 | 250 searches/month; one per analysis, cached 24 h | `jobs: []` with a warning; or `DATA_SOURCE=demo` for the seeded sample postings |
 | Rules mode (skill matching, score, report) | $0 | none: runs on the server | always available; it *is* the fallback |
 | GitHub, GitLab, Stack Overflow, Codeforces, Hugging Face APIs | $0 | GitHub 60 requests/hour without a token (shared by everyone on the host's IP); Stack Overflow 300/day without a key | that source fails with a warning; the others still count |
