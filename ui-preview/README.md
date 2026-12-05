@@ -28,7 +28,12 @@ npm run sync-data                              # after editing frontend/data.js
   Contribute, Rewards and Profile need you to log in; you return to them afterwards.
 - **Demo account**: "Use the demo account" on the login page (Aisyah Rahman) comes with linked accounts, two saved
   analyses and a journey in progress.
-- **Live API** in the top bar is off by default and only affects the Explore map: on, it shows live demand from the
-  backend (`GET /api/market`, which costs SerpAPI searches). Everything else always uses demo data.
+- **Live API** in the top bar is off by default and only affects the Explore map: on, it shows live supply and demand
+  from the backend (`GET /api/supply`, `GET /api/market`; market refreshes cost SerpAPI searches). Everything else
+  always uses demo data. Locally, Vite proxies `/api` to `localhost:8000`
+  (`cd backend && .venv/bin/uvicorn app.main:app --reload`, see `backend/README.md`).
+- **Render deployment:** the root `render.yaml` builds this directory as the `developer-tangan` static site and
+  runs the FastAPI service from `backend/` as `developer-tangan-api`. It sets `VITE_API_BASE` and `CORS_ORIGINS`
+  to the two default Render URLs, so the frontend calls the backend after the Blueprint deploy completes.
 - shadcn/ui components are in `src/components/ui/`; the demo's shared pieces (tier badges, platform logos, sticker
   band) are in `src/components/demo-ui.tsx`.

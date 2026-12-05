@@ -1,0 +1,30 @@
+Alex Rivera
+alex@example.com | github.com/alexr | alexr.dev
+
+SUMMARY
+Backend engineer focused on distributed systems and developer tooling.
+
+EXPERIENCE
+Software Engineer, Acme Cloud
+Mar 2021 – Present
+- Built Go microservices handling 20k requests/sec on Kubernetes (AWS EKS)
+- Designed PostgreSQL schemas and Redis caching layer; cut p99 latency by 40%
+- Set up CI/CD with GitHub Actions and Terraform
+
+Software Engineering Intern, DataCo
+Jun 2020 - Aug 2020
+- Wrote Python ETL jobs with Airflow
+- Added unit tests with pytest
+
+PROJECTS
+kvstore
+- Distributed key-value store in Rust using the Raft protocol
+Toy Compiler
+- A compiler for a small language, written in C++ with LLVM
+
+SKILLS
+Languages: Go, Python, Rust, C++, SQL, Bash
+Tools: Docker, Kubernetes, Terraform, Git, Linux, Kafka
+
+EDUCATION
+B.S. Computer Science, State University, 2020

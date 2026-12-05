@@ -15,6 +15,11 @@ log = logging.getLogger(__name__)
 ENDPOINT = "https://serpapi.com/search.json"
 BULLET_RE = re.compile(r"^\s*(?:[•●▪◦·\-\*–]|\d+[.)])\s+")
 MAX_HIGHLIGHT_ITEMS = 8
+# Google Jobs searches often take longer than the shared client's timeout (HTTP_TIMEOUT, 20 s): give them their own.
+SEARCH_TIMEOUT = 45.0
+# An empty answer is kept only briefly, so one unlucky search doesn't hide a query's jobs for JOB_CACHE_HOURS
+# (24 h) but a query that really has none doesn't spend a search on every analysis either.
+EMPTY_CACHE_SECONDS = 3600
 
 
 # Section headings that Google Jobs often glues to the next word ("Key ResponsibilitiesDevelop ...").
@@ -127,8 +132,10 @@ class Page:
     warning: str | None
 
 
-async def fetch_page(query: str, client: httpx.AsyncClient, settings: Settings, next_token: str | None = None) -> Page:
-    """One SerpAPI search (= one unit of quota)."""
+async def fetch_page(
+    query: str, client: httpx.AsyncClient, settings: Settings, next_token: str | None = None, remote: bool = False
+) -> Page:
+    """One SerpAPI search (= one unit of quota). `remote`: work-from-home postings only."""
     params = {
         "engine": "google_jobs",
         "q": query,
@@ -139,8 +146,10 @@ async def fetch_page(query: str, client: httpx.AsyncClient, settings: Settings, 
     }
     if next_token:
         params["next_page_token"] = next_token
+    if remote:
+        params["ltype"] = "1"
     try:
-        response = await client.get(ENDPOINT, params=params)
+        response = await client.get(ENDPOINT, params=params, timeout=SEARCH_TIMEOUT)
     except httpx.HTTPError as exc:
         return Page([], None, f"Could not reach SerpAPI: {exc.__class__.__name__}")
     if response.status_code == 401:
@@ -159,18 +168,20 @@ async def fetch_page(query: str, client: httpx.AsyncClient, settings: Settings, 
 
 
 async def search_jobs(
-    query: str, client: httpx.AsyncClient, db: Database, settings: Settings
+    query: str, client: httpx.AsyncClient, db: Database, settings: Settings, remote: bool = False
 ) -> tuple[list[dict], str | None]:
-    """Return (postings, warning) for an analysis. Cached per (query, location)."""
+    """Return (postings, warning) for an analysis. Cached per (query, location, remote)."""
     if not settings.serpapi_key:
-        return [], "Live jobs are off: set SERPAPI_KEY in backend/.env to see jobs that fit you."
-    key = f"{query.strip().lower()}|{settings.serpapi_location.lower()}"
+        return [], "Live jobs are off: the server has no SERPAPI_KEY, so no live postings could be fetched."
+    key = f"{query.strip().lower()}|{settings.serpapi_location.lower()}" + ("|remote" if remote else "")
     cached = db.get_job_cache(key, settings.job_cache_hours * 3600)
+    if cached == [] and db.get_job_cache(key, EMPTY_CACHE_SECONDS) is None:
+        cached = None  # an empty answer older than EMPTY_CACHE_SECONDS: search again
     if cached is not None:
         log.info("Job cache hit for %r", key)
-        return cached, None
+        return cached, None if cached else f"No live job postings found for “{query}”."
 
-    page = await fetch_page(query, client, settings)
+    page = await fetch_page(query, client, settings, remote=remote)
     if page.warning:
         return [], page.warning
     db.set_job_cache(key, page.postings)

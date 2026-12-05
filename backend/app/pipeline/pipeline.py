@@ -1,10 +1,17 @@
-"""The analysis pipeline: scrape → understand job → index → assess (BM25 + LLM, cited) → projects →
-resources → jobs. Each stage is written to the analyses table so the frontend can poll progress.
+"""The /api analysis pipeline (ported from the old Ollama backend): scrape → understand job → index → assess (BM25 +
+LLM, cited) → projects → resources → jobs. Each stage is written to the analyses table so the frontend can poll
+progress.
+
+Profiles are read by the /v1 parsers (app/parsers) and turned into documents (pipeline/documents.py); LeetCode
+and any other page are read by app/scrapers. The LLM is any chain of free cloud models (app/llm, LangChain
+with_fallbacks). When every model fails, the rules engine scores the profile instead (pipeline/rules_fallback.py).
 
 Grounding rules enforced here (not trusted to the LLM):
 - a skill's evidence is built only from chunk ids that BM25 actually retrieved for that requirement;
 - a skill with no valid citation is tier 1;
-- jobs come only from SerpAPI results; resources only from the seeded catalog.
+- Strong needs proof: evidence that is only the user's own words (README, resume, profile, website) caps at
+  Partial (cap_claims);
+- jobs come only from SerpAPI results (or the seeded demo postings); resources only from the seeded catalog.
 """
 
 import asyncio
@@ -18,18 +25,26 @@ import httpx
 
 from app.config import Settings
 from app.db import Database
-from app.jobs.market import classify_niche
+from app.jobs.demo import DEMO_WARNING, demo_postings
+from app.jobs.niche import classify_niche
 from app.jobs.serpapi import clean_description, search_jobs
-from app.llm import prompts
-from app.llm.client import LLM, LLMError, LLMInvalidOutput
-from app.llm.schemas import JobJudgements, JobUnderstanding, ProjectIdeas, Requirement, SkillJudgements
+from app.llm.client import LLM, LLMUnavailable
+from app.models import Profile, SourceProfile
+from app.parsers.kaggle import credentials as kaggle_credentials
+from app.pipeline import prompts
+from app.pipeline.documents import dedupe_documents, profile_documents
+from app.pipeline.llm_schemas import JobJudgements, JobUnderstanding, ProjectIdeas, Requirement, SkillJudgements
+from app.pipeline.result import AssessmentResult, Evidence, Job, Project, Resource, Skill
+from app.pipeline.rules_fallback import FALLBACK_WARNING, rules_assessment, title_and_description
 from app.rag.bm25 import BM25Index, tokenize
 from app.rag.chunker import CODE_KINDS, Chunk, chunk_document
-from app.schemas import AssessmentResult, Evidence, Job, Project, Resource, Skill
+from app.scoring import merge_profiles
 from app.scrapers.base import Document, ScrapeContext, ScrapeError, clip, host_of
-from app.scrapers.generic import fetch_page
-from app.scrapers.registry import is_blocked, retired_platform, scraper_for
-from app.scrapers.resume import parse_resume
+from app.scrapers.generic import fetch_page, read_page
+from app.scrapers.leetcode import LeetCodeScraper
+from app.scrapers.registry import is_blocked, route_urls
+
+LLMError = LLMUnavailable  # every model failed for a step
 
 log = logging.getLogger(__name__)
 
@@ -44,14 +59,14 @@ STAGES: list[tuple[str, str]] = [
 ]
 STAGE_LABELS = dict(STAGES)
 
-TOP_K_CHUNKS = 6  # per requirement: up to CODE_SLOTS code/config chunks, the rest README/resume/etc.
+TOP_K_CHUNKS = 6  # per requirement: up to CODE_SLOTS proof chunks (repo stats, notebooks, ...), the rest claims
 CODE_SLOTS = 3
 MAX_EVIDENCE = 3
 MAX_CHUNKS_PER_DOC = 2  # retrieval diversity: one long file must not fill every slot
-ASSESS_BATCH = 1  # one requirement per call: batching made the 7B model mix requirements up
+ASSESS_BATCH = 1  # one requirement per call: batching made small models mix requirements up
 CHUNK_PROMPT_CHARS = 700
 MAX_JOBS = 5
-PROJECT_KINDS = {"repo", "notebook", "model", "dataset", "space"}
+PROJECT_KINDS = {"repo", "repo-stats", "notebook", "model", "dataset", "space", "project-page"}
 URL_RE = re.compile(r"^https?://\S+$")
 
 
@@ -64,13 +79,16 @@ class AnalysisInput:
     profiles: list[str]
     job: str
     location: str = "all"
-    resume: tuple[str, bytes] | None = None
+    resume: tuple[str, bytes] | None = None  # (filename, data)
+    source: str = "live"  # jobs: "live" (SerpAPI) or "demo" (seeded postings)
 
 
 @dataclass
 class RunState:
     analysis_id: str
     warnings: list[str] = field(default_factory=list)
+    profile: Profile | None = None  # merged parser output, for the rules fallback
+    rules: bool = False  # the AI models were unavailable and the rules engine judged the skills
 
 
 VAGUE_RE = re.compile(
@@ -206,7 +224,8 @@ class RepoTokens:
     def from_chunks(cls, chunks: list[Chunk]) -> "RepoTokens":
         index = cls()
         for chunk in chunks:
-            if chunk.source != "GitHub" and chunk.source != "GitLab" or chunk.kind not in (*CODE_KINDS, "repo"):
+            if chunk.source != "GitHub" and chunk.source != "GitLab" or chunk.kind not in (*CODE_KINDS, "repo",
+                                                                                         "repo-stats"):
                 continue
             repo, _, path = chunk.title.partition("/")
             # file paths count too: a Dockerfile shows Docker even if its text never says "dockerfile"
@@ -297,8 +316,9 @@ def rejects_itself(note: str, requirement_name: str) -> bool:
 
 
 # Self-description: the developer's own words about their work. Third-party records (badges, contest stats,
-# answers, published models, notebooks) and code/config are proof, not claims.
-CLAIM_KINDS = {"repo": "README", "resume": "resume", "profile": "profile"}
+# answers, published models, notebooks) and measured repo facts (language share, topics, stars: "repo-stats")
+# are proof, not claims. Source code isn't read, so "repo-stats" is the strongest repo evidence.
+CLAIM_KINDS = {"repo": "README", "resume": "resume", "profile": "profile", "page": "website"}
 
 
 def cap_claims(tier: int, coverage: str, steps: list[str], evidence: list[Evidence]) -> tuple[int, str, list[str]]:
@@ -307,7 +327,7 @@ def cap_claims(tier: int, coverage: str, steps: list[str], evidence: list[Eviden
     if tier < 3 or not evidence or any(item.kind not in CLAIM_KINDS for item in evidence):
         return tier, coverage, steps
     where = " and ".join(dict.fromkeys(CLAIM_KINDS[item.kind] for item in evidence))
-    coverage = f"{coverage.rstrip(' .')}, but only described in your {where}, not shown in code."
+    coverage = f"{coverage.rstrip(' .')}, but only described in your {where}, not shown in your work."
     show = (
         f"Show the code: publish the code behind this in a public repo, so a reviewer can check what your {where} says."
     )
@@ -343,8 +363,9 @@ def problem_areas(title: str, skills: list[str], count: int = 3) -> list[str]:
 def diverse_top(ranked: list[tuple[Chunk, float]], k: int = TOP_K_CHUNKS, code_slots: int = CODE_SLOTS) -> list[Chunk]:
     """The best k chunks for a requirement, kept in rank order, with two kinds of balance:
     - at most MAX_CHUNKS_PER_DOC from one document, so one long file can't fill every slot;
-    - code/config and prose (README, resume, ...) each get up to code_slots / k - code_slots slots. Prose repeats
-      keywords densely and would otherwise outrank the code that proves them. Unused slots go to the other side."""
+    - proof (measured repo facts, notebooks, answers, contest stats, code) and claims (README, resume, profile,
+      website: CLAIM_KINDS) each get up to code_slots / k - code_slots slots. Your own descriptions repeat keywords
+      densely and would otherwise outrank the records that prove them. Unused slots go to the other side."""
     per_doc: dict[int, int] = {}
     code: list[Chunk] = []
     prose: list[Chunk] = []
@@ -352,7 +373,7 @@ def diverse_top(ranked: list[tuple[Chunk, float]], k: int = TOP_K_CHUNKS, code_s
         if per_doc.get(chunk.doc_id, 0) >= MAX_CHUNKS_PER_DOC:
             continue
         per_doc[chunk.doc_id] = per_doc.get(chunk.doc_id, 0) + 1
-        (code if chunk.kind in CODE_KINDS else prose).append(chunk)
+        (prose if chunk.kind in CLAIM_KINDS else code).append(chunk)
     take_code = min(len(code), max(code_slots, k - len(prose)))
     chosen = {id(c) for c in code[:take_code] + prose[: k - take_code]}
     return [chunk for chunk, _ in ranked if id(chunk) in chosen]
@@ -440,19 +461,6 @@ def linked_github_repos(text: str, exclude: list[str]) -> list[str]:
     return repos[:MAX_LINKED_REPOS]
 
 
-def dedupe_documents(docs: list[Document]) -> list[Document]:
-    """The same repo can arrive from a profile and from a resume link; keep the first copy."""
-    seen: set[str] = set()
-    unique = []
-    for doc in docs:
-        key = doc.url.lower().rstrip("/")
-        if key and key in seen:
-            continue
-        seen.add(key)
-        unique.append(doc)
-    return unique
-
-
 SENIOR_TITLE_RE = re.compile(r"\b(senior|sr\.?|lead|head|principal|staff|manager|director|architect)\b", re.I)
 
 
@@ -497,11 +505,21 @@ def _norm(value: str) -> str:
 
 
 class Pipeline:
-    def __init__(self, db: Database, settings: Settings, llm: LLM, client: httpx.AsyncClient):
+    def __init__(self, db: Database, settings: Settings, llm: LLM, client: httpx.AsyncClient, services,
+                 check_url=None):
+        """`services`: app.main.Services (the /v1 parsers). `check_url`: the SSRF check for fetched pages."""
         self.db = db
         self.settings = settings
         self.llm = llm
         self.client = client
+        self.services = services
+        self.check_url = check_url
+
+    def _ctx(self) -> ScrapeContext:
+        ctx = ScrapeContext(client=self.client, settings=self.settings)
+        if self.check_url is not None:
+            ctx.check_url = self.check_url
+        return ctx
 
     # ---- orchestration -------------------------------------------------------------------------
 
@@ -512,7 +530,7 @@ class Pipeline:
             self.db.update_analysis(
                 analysis_id, status="done", stage=None, result=result.model_dump(), warnings=state.warnings
             )
-        except (AnalysisError, LLMError) as exc:
+        except AnalysisError as exc:
             self.db.update_analysis(analysis_id, status="error", error=str(exc), warnings=state.warnings)
         except Exception as exc:
             log.exception("Analysis %s failed", analysis_id)
@@ -525,8 +543,8 @@ class Pipeline:
         self.db.update_analysis(state.analysis_id, status="running", stage=key, warnings=state.warnings)
 
     async def _run(self, state: RunState, inp: AnalysisInput) -> AssessmentResult:
-        """Independent work overlaps: the job is read and understood while profiles download, SerpAPI is
-        queried while skills are assessed, and project ideas are generated while jobs are ranked."""
+        """Independent work overlaps: the job is read and understood while profiles download, job postings are
+        fetched while skills are assessed, and project ideas are generated while jobs are ranked."""
         pending: list[asyncio.Task] = []
 
         def start(coro) -> asyncio.Task:
@@ -536,25 +554,43 @@ class Pipeline:
 
         try:
             self._stage(state, "scrape")
-            job_task = start(self.understand_job(inp.job))
+            job_text = await self.read_job(inp.job)
+            job_task = start(self.understand(job_text))
             docs = await self.scrape(state, inp)
             if not job_task.done():
                 self._stage(state, "understand")
-            job = await job_task
-            postings_task = start(self.fetch_postings(state, job, inp.location))
+            try:
+                job = await job_task
+            except LLMUnavailable:
+                job = self.rules_job(state, job_text)
+            postings_task = start(self.fetch_postings(state, job, inp.location, inp.source))
 
             self._stage(state, "index")
             chunks = self.index(state, docs)
             bm25 = BM25Index(chunks, [chunk.text for chunk in chunks])
 
             self._stage(state, "assess")
-            skills = await self.assess(job, bm25)
+            rules_projects: list[Project] = []
+            if not state.rules:
+                try:
+                    skills = await self.assess(job, bm25)
+                except LLMUnavailable:
+                    self.rules_job(state, job_text, job)
+            if state.rules:
+                skills, rules_projects, _ = rules_assessment(state.profile, *self._title_desc(job_text, job))
 
             self._stage(state, "projects")
-            projects_task = start(self.projects(job, skills, docs))
+            projects_task = start(self.projects(job, skills, docs)) if not state.rules else None
             resources = self.resources(job.niche, skills)
             jobs_task = start(self.rank_jobs(job, skills, await postings_task))
-            projects = await projects_task
+            projects = rules_projects
+            if projects_task is not None:
+                try:
+                    projects = await projects_task
+                except LLMUnavailable:
+                    state.warnings.append("The AI models were unavailable for project ideas, so these come from "
+                                          "the rule-based suggestions.")
+                    projects = rules_assessment(state.profile, *self._title_desc(job_text, job))[1]
             if not jobs_task.done():
                 self._stage(state, "jobs")
             jobs = await jobs_task
@@ -572,55 +608,96 @@ class Pipeline:
             jobs=jobs,
         )
 
+    # ---- rules fallback ------------------------------------------------------------------------
+
+    def _title_desc(self, job_text: str, job: JobUnderstanding) -> tuple[str, str]:
+        return title_and_description(job_text, job.title or None)
+
+    def rules_job(self, state: RunState, job_text: str, job: JobUnderstanding | None = None) -> JobUnderstanding:
+        """Switch this run to the rules engine. Without an AI reading of the job, the title, niche and seniority
+        come from the text."""
+        if not state.rules:
+            state.rules = True
+            state.warnings.append(FALLBACK_WARNING)
+        if job is not None:
+            return job
+        title, description = title_and_description(job_text, grounded_title("", job_text) or None)
+        # seniority from the user's own words: grounded_title drops "Junior"/"Senior" from the title
+        _, _, seniority = rules_assessment(None, *title_and_description(job_text))
+        niches = [niche["name"] for niche in self.db.get_static("niches") or []]
+        niche = snap_niche("", title, job_text, niches) if niches else ""
+        return JobUnderstanding(title=title, niche=niche, seniority=seniority, requirements=[])
+
     # ---- 1. scrape -----------------------------------------------------------------------------
 
     async def scrape(self, state: RunState, inp: AnalysisInput) -> list[Document]:
-        urls = list(dict.fromkeys(line.strip() for line in inp.profiles if line.strip()))
-        allowed = []
-        for url in urls:
-            if not URL_RE.match(url):
-                state.warnings.append(f"Skipped “{clip(url, 60)}”: not a link.")
-            elif is_blocked(url):
-                state.warnings.append(f"Skipped {host_of(url)}: that site does not allow scraping.")
-            elif retired := retired_platform(url):
-                state.warnings.append(retired["message"])
-            else:
-                allowed.append(url)
+        from app.main import ApiError, build_profile  # app.main builds this pipeline; import late
 
-        ctx = ScrapeContext(client=self.client, settings=self.settings)
-        results = await asyncio.gather(*(scraper_for(url).fetch(url, ctx) for url in allowed), return_exceptions=True)
+        routed = route_urls(inp.profiles)
+        state.warnings.extend(routed.warnings)
+        handles = dict(routed.handles)
+        if "kaggle" in handles and not kaggle_credentials():
+            handles.pop("kaggle")
+            state.warnings.append("Skipped Kaggle: this server has no Kaggle API credentials.")
+        resume = (inp.resume[1], inp.resume[0]) if inp.resume else None
+
+        ctx = self._ctx()
+        parts: list[SourceProfile] = []
         docs: list[Document] = []
-        for url, result in zip(allowed, results, strict=True):
-            if isinstance(result, BaseException):
-                reason = str(result) if isinstance(result, ScrapeError) else result.__class__.__name__
-                log.warning("Scrape failed for %s: %r", url, result)
-                state.warnings.append(f"Couldn't read {url}: {reason}")
-            else:
-                docs.extend(result)
 
-        if inp.resume:
+        async def parsed() -> None:
+            if not (handles or resume):
+                return
             try:
-                resume = parse_resume(*inp.resume)
-            except ScrapeError as exc:
-                state.warnings.append(f"Resume: {exc}")
-            else:
-                docs.append(resume)
-                # Repos your resume links to are evidence even when they're not among a profile's top repos.
-                linked = linked_github_repos(resume.text, exclude=allowed)
-                found = await asyncio.gather(*(scraper_for(u).fetch(u, ctx) for u in linked), return_exceptions=True)
-                for url, result in zip(linked, found, strict=True):
-                    if isinstance(result, BaseException):
-                        log.info("Resume-linked repo %s skipped: %r", url, result)
-                    else:
-                        docs.extend(result)
-        docs = dedupe_documents(docs)
+                profile = await build_profile(self.services, handles, [], resume=resume, follow_links=False,
+                                              parts_out=parts)
+            except ApiError as exc:
+                details = exc.details if isinstance(exc.details, dict) else {}
+                state.warnings.extend(f"Couldn't read {name}: {why}" for name, why in details.items())
+                if not details:
+                    state.warnings.append(exc.message)
+                return
+            state.warnings.extend(profile.warnings)
 
+        async def leetcode(url: str) -> None:
+            try:
+                docs.extend(await LeetCodeScraper().fetch(url, ctx))
+            except (ScrapeError, httpx.HTTPError) as exc:
+                state.warnings.append(f"Couldn't read {url}: {exc}")
+
+        async def page(url: str) -> None:
+            try:
+                doc, profile = await read_page(url, ctx)
+            except (ScrapeError, httpx.HTTPError) as exc:
+                state.warnings.append(f"Couldn't read {url}: {exc}")
+                return
+            docs.append(doc)
+            parts.append(profile)
+
+        await asyncio.gather(parsed(), *(leetcode(u) for u in routed.leetcode), *(page(u) for u in routed.pages))
+
+        # Repos your resume links to are evidence even when you didn't paste your GitHub profile.
+        resume_text = "\n".join(line for p in parts for lines in p.raw_sections.values() for line in lines)
+        if "github" not in handles and (linked := linked_github_repos(resume_text, exclude=[])):
+            owner = linked[0].split("/")[3]
+            try:
+                parts.append(await self.services.github.parse(owner))
+                state.warnings.append(f"Read GitHub profile {owner}, linked from your resume.")
+            except Exception as exc:  # noqa: BLE001 - a resume link must never fail the analysis
+                log.info("Resume-linked GitHub profile %s skipped: %r", owner, exc)
+
+        for part in parts:
+            docs.extend(profile_documents(part))
+        docs = dedupe_documents(docs)
+        state.profile = merge_profiles(parts) if parts else None
         if not docs:
             state.warnings.append("No evidence could be collected, so every requirement shows as a gap.")
         return docs
 
     async def read_job(self, job: str) -> str:
         job = job.strip()
+        if not job:
+            raise AnalysisError("Add a target job: a posting's text, its link, or just the role.")
         if not URL_RE.match(job):
             return clip(job, 8000)
         if is_blocked(job):
@@ -628,7 +705,7 @@ class Pipeline:
                 f"{host_of(job)} does not allow scraping. Paste the job's requirements as text instead."
             )
         try:
-            title, text = await fetch_page(job, ScrapeContext(client=self.client, settings=self.settings))
+            title, text = await fetch_page(job, self._ctx())
         except (ScrapeError, httpx.HTTPError) as exc:
             raise AnalysisError(f"Couldn't read the job posting ({exc}). Paste its text instead.") from exc
         if len(text) < 100:
@@ -637,15 +714,13 @@ class Pipeline:
 
     # ---- 2. understand -------------------------------------------------------------------------
 
-    async def understand_job(self, job: str) -> JobUnderstanding:
-        return await self.understand(await self.read_job(job))
-
     async def understand(self, job_text: str) -> JobUnderstanding:
         niches = [niche["name"] for niche in self.db.get_static("niches") or []]
         job = await self.llm.structured(
             JobUnderstanding,
             prompts.UNDERSTAND_SYSTEM.format(niches="; ".join(niches)),
             prompts.UNDERSTAND_USER.format(job=job_text),
+            task="understand",
         )
         job.title = grounded_title(job.title, job_text)
         if niches:
@@ -657,7 +732,7 @@ class Pipeline:
                 seen.add(_norm(requirement.name))
                 requirements.append(requirement)
         if not requirements:
-            raise LLMError("The model could not extract any requirements from the job.")
+            raise LLMUnavailable("The model could not extract any requirements from the job.")
         job.requirements = requirements[:6]
         return job
 
@@ -679,19 +754,22 @@ class Pipeline:
             query = [requirement.name, requirement.requirement, *requirement.keywords]
             retrieved.append(diverse_top(bm25.search(query, k=TOP_K_CHUNKS * 8)))
 
-        # Batches run concurrently; Ollama serves them in parallel when OLLAMA_NUM_PARALLEL allows.
+        # Batches run concurrently (one model call per requirement).
         pairs = list(zip(job.requirements, retrieved, strict=True))
         batches = [pairs[i : i + ASSESS_BATCH] for i in range(0, len(pairs), ASSESS_BATCH)]
         repos = RepoTokens.from_chunks(bm25.items)
         results = await asyncio.gather(*(self._assess_batch(job, batch, repos) for batch in batches))
         skills = [skill for batch in results for skill in batch]
 
-        # A 7B model sometimes leaves a requirement out of a batch. Ask about each one again on its own rather
-        # than reporting "no evidence" for something it never judged.
+        # A small model sometimes leaves a requirement out, or every model fails for one call. Ask about each one
+        # again on its own rather than reporting "no evidence" for something it never judged. When nothing at all
+        # was judged, the models are down: LLMUnavailable switches the run to the rules engine.
         missing = [i for i, skill in enumerate(skills) if skill is None]
         if missing:
             log.info("Re-assessing %d skipped requirement(s) one at a time", len(missing))
             retried = await asyncio.gather(*(self._assess_batch(job, [pairs[i]], repos) for i in missing))
+            if all(skill is None for skill in skills) and all(skill is None for (skill,) in retried):
+                raise LLMUnavailable("no model returned a judgement for any requirement")
             for i, (skill,) in zip(missing, retried, strict=True):
                 requirement = pairs[i][0]
                 skills[i] = skill or Skill(
@@ -721,8 +799,9 @@ class Pipeline:
                 SkillJudgements,
                 prompts.ASSESS_SYSTEM.format(seniority_bar=prompts.SENIORITY_BAR[job.seniority]),
                 prompts.ASSESS_USER.format(blocks="\n\n".join(blocks)),
+                task="assess",
             )
-        except LLMInvalidOutput as exc:
+        except LLMUnavailable as exc:
             log.warning("Assessment batch returned no valid judgements: %s", exc)
             return [None] * len(batch)
         by_number = {j.number: j for j in judgements.skills}
@@ -763,8 +842,7 @@ class Pipeline:
                 next_steps = drop_shown_steps(
                     next_steps, repos or RepoTokens.from_chunks(chunks), [e.label for e in evidence]
                 )
-                if self.settings.code_evidence:  # only fair when we actually looked at the code
-                    tier, coverage, next_steps = cap_claims(tier, coverage, next_steps, evidence)
+                tier, coverage, next_steps = cap_claims(tier, coverage, next_steps, evidence)
             else:
                 tier, coverage = 1, "No matching evidence"
                 next_steps = tidy_feedback(1, coverage, judgement.next_steps)[1]  # still says what to build
@@ -801,6 +879,7 @@ class Pipeline:
                 stack="; ".join(stack)[:400] or "unknown",
             ),
             temperature=self.settings.projects_temperature,
+            task="projects",
         )
         skill_names = {_norm(s.name): s.name for s in skills}
         gaps = [s.name for s in skills if s.tier < 3] or [s.name for s in skills]
@@ -842,11 +921,14 @@ class Pipeline:
 
     # ---- 7. jobs -------------------------------------------------------------------------------
 
-    async def fetch_postings(self, state: RunState, job: JobUnderstanding, location: str) -> list[dict]:
+    async def fetch_postings(self, state: RunState, job: JobUnderstanding, location: str, source: str) -> list[dict]:
+        if source == "demo":
+            state.warnings.append(DEMO_WARNING)
+            return demo_postings(self.db, job.niche)
         query = job.title
         if location and location not in ("all", "Online"):
             query = f"{query} {location}"
-        postings, warning = await search_jobs(query, self.client, self.db, self.settings)
+        postings, warning = await search_jobs(query, self.client, self.db, self.settings, remote=location == "Online")
         if warning:
             state.warnings.append(warning)
         return postings
@@ -860,19 +942,11 @@ class Pipeline:
         top = [p for p, _ in index.search(profile_query, k=MAX_JOBS)]
         top += [p for p in postings if p not in top][: MAX_JOBS - len(top)]
 
-        judgements = await self.llm.structured(
-            JobJudgements,
-            prompts.JOBS_SYSTEM,
-            prompts.JOBS_USER.format(
-                skills="\n".join(f"- {s.name}: {s.tier}" for s in skills),
-                postings="\n\n".join(
-                    f"[{i}] {p['title']} at {p['company']}"
-                    + (f" (requires {y}+ years of experience)" if (y := required_years(p["description"])) else "")
-                    + f"\n{clip(p['description'], 1200)}"
-                    for i, p in enumerate(top)
-                ),
-            ),
-        )
+        try:
+            judgements = await self._judge_jobs(skills, top)
+        except LLMUnavailable:
+            # No model: readiness from your strengths alone, then the same caps (years, senior titles).
+            judgements = JobJudgements(jobs=[{"index": i, "tier": 2} for i in range(len(top))])
         tiers = {j.index: j.tier for j in judgements.jobs if 0 <= j.index < len(top)}
         jobs = [
             Job.model_validate(
@@ -885,3 +959,19 @@ class Pipeline:
             for i, p in enumerate(top)
         ]
         return sorted(jobs, key=lambda j: j.tier, reverse=True)
+
+    async def _judge_jobs(self, skills: list[Skill], top: list[dict]) -> JobJudgements:
+        return await self.llm.structured(
+            JobJudgements,
+            prompts.JOBS_SYSTEM,
+            prompts.JOBS_USER.format(
+                skills="\n".join(f"- {s.name}: {s.tier}" for s in skills),
+                postings="\n\n".join(
+                    f"[{i}] {p['title']} at {p['company']}"
+                    + (f" (requires {y}+ years of experience)" if (y := required_years(p["description"])) else "")
+                    + f"\n{clip(p['description'], 1200)}"
+                    for i, p in enumerate(top)
+                ),
+            ),
+            task="rank_jobs",
+        )

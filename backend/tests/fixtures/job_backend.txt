@@ -1,0 +1,22 @@
+Senior Backend Engineer
+
+About us
+We are a fintech startup using React and Flutter on the frontend.
+
+What you'll do
+- Design and build services in Go running on Kubernetes
+- Own our PostgreSQL data model and Kafka event pipeline
+
+Requirements
+- 5+ years of professional software engineering experience
+- Strong experience with Go or Java
+- Experience with distributed systems and SQL databases
+- Bachelor's degree in Computer Science or equivalent experience
+
+Nice to have
+- Experience with Terraform and AWS
+- Familiarity with gRPC
+- Rust is a bonus
+
+Benefits
+- Free Python workshops

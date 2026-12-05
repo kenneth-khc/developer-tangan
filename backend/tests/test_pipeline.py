@@ -1,7 +1,11 @@
+"""The /api pipeline (ported from the old Ollama backend with its tests): profiles are read by the /v1 parsers,
+the model is a FakeLLM, and the network is respx."""
+
 import httpx
 
-from app.pipeline import AnalysisInput, Pipeline
-from tests.conftest import mock_github
+from app.main import Services
+from app.pipeline.pipeline import AnalysisInput, Pipeline
+from conftest import allow_all, mock_github
 
 SERP = {
     "jobs_results": [
@@ -24,10 +28,14 @@ SERP = {
 }
 
 
+def make_pipeline(db, settings, llm, client) -> Pipeline:
+    return Pipeline(db, settings, llm, client, Services(client), check_url=allow_all)
+
+
 async def run(db, settings, llm, inp) -> dict:
     async with httpx.AsyncClient() as client:
         db.create_analysis("a1")
-        await Pipeline(db, settings, llm, client).run("a1", inp)
+        await make_pipeline(db, settings, llm, client).run("a1", inp)
     return db.get_analysis("a1")
 
 
@@ -58,8 +66,9 @@ async def test_pipeline_grounds_citations_and_builds_contract(respx_mock, db, se
     by_name = {s["name"]: s for s in result["skills"]}
     python = by_name["Python"]
     assert len(python["evidence"]) == 1  # bogus c999 and duplicate cite dropped
-    # FakeLLM says tier 3, but its one citation is README/resume text: a claim, so capped at Partial
-    assert python["evidence"][0]["kind"] in ("repo", "resume") and python["tier"] == 2
+    # FakeLLM says tier 3: README/resume text is a claim, so capped at Partial; measured repo facts are proof
+    cited = python["evidence"][0]["kind"]
+    assert python["tier"] == (2 if cited in ("repo", "resume") else 3)
     assert (
         python["evidence"][0]["url"].startswith("https://github.com/aisyah-dev")
         or python["evidence"][0]["source"] == "Resume"
@@ -67,8 +76,9 @@ async def test_pipeline_grounds_citations_and_builds_contract(respx_mock, db, se
     rust = by_name["Embedded Rust"]
     assert rust["tier"] == 1 and rust["evidence"] == [] and rust["coverage"] == "No matching evidence"
     # next steps come through (blank ones dropped), even for a gap with no evidence: they say what to build
-    assert python["next_steps"][0].startswith("Show the code:")
-    assert python["next_steps"][1:] == ["Evaluation with numbers: add a metrics table to your README"]
+    steps = python["next_steps"][1:] if python["tier"] == 2 else python["next_steps"]
+    assert python["tier"] == 3 or python["next_steps"][0].startswith("Show the code:")
+    assert steps == ["Evaluation with numbers: add a metrics table to your README"]
     assert rust["next_steps"] == ["Evaluation with numbers: add a metrics table to your README"]
     assert fake_llm.temperatures["ProjectIdeas"] == settings.projects_temperature == 0.8
     assert fake_llm.temperatures["SkillJudgements"] == 0
@@ -100,7 +110,7 @@ async def test_job_cache_avoids_second_serpapi_call(respx_mock, db, settings, fa
     serp_route = respx_mock.get("https://serpapi.com/search.json").respond(json=SERP)
     inp = AnalysisInput(profiles=["https://github.com/aisyah-dev"], job="ML engineer")
     async with httpx.AsyncClient() as client:
-        pipeline = Pipeline(db, settings, fake_llm, client)
+        pipeline = make_pipeline(db, settings, fake_llm, client)
         for analysis_id in ("x1", "x2"):
             db.create_analysis(analysis_id)
             await pipeline.run(analysis_id, inp)
@@ -136,8 +146,8 @@ async def test_blocked_job_url_is_a_user_facing_error(db, settings, fake_llm):
 
 
 def test_cap_job_tier():
-    from app.pipeline import cap_job_tier
-    from app.schemas import Skill
+    from app.pipeline.pipeline import cap_job_tier
+    from app.pipeline.result import Skill
 
     def skills(*tiers):
         return [Skill(name=f"s{i}", tier=t, requirement="r", coverage="c") for i, t in enumerate(tiers)]
@@ -148,9 +158,8 @@ def test_cap_job_tier():
     assert cap_job_tier(3, {"title": "Junior ML Engineer"}, skills(2, 1, 1)) == 3
 
 
-def test_linked_github_repos_and_readable_names():
-    from app.pipeline import linked_github_repos
-    from app.scrapers.github import readable
+def test_linked_github_repos():
+    from app.pipeline.pipeline import linked_github_repos
 
     resume = (
         "RAG Pipeline | https://github.com/example-dev/42_RAG_against_the_machine ▪ Built...\n"
@@ -160,27 +169,23 @@ def test_linked_github_repos_and_readable_names():
     assert linked_github_repos(resume, exclude=["https://github.com/example-dev/42_call-me-maybe/"]) == [
         "https://github.com/example-dev/42_RAG_against_the_machine"
     ]
-    assert readable("42_RAG_against_the_machine") == "42 RAG against the machine"
-    assert readable("myCoolRepo-v2") == "my Cool Repo v2"
-    assert readable("HackMY-IoT-Hackathon") == "HackMY IoT Hackathon"
 
 
 async def test_skipped_requirement_is_reassessed_alone(db, settings, fake_llm, monkeypatch):
     """A batch answer that leaves a requirement out must not turn it into a silent 'No matching evidence'.
     Assessment runs one requirement per call today; this keeps the safety net working if batching returns."""
-    import app.pipeline
+    import app.pipeline.pipeline
 
-    monkeypatch.setattr(app.pipeline, "ASSESS_BATCH", 2)
-    from app.llm.schemas import JobUnderstanding, SkillJudgements
-    from app.pipeline import Pipeline
+    monkeypatch.setattr(app.pipeline.pipeline, "ASSESS_BATCH", 2)
+    from app.pipeline.llm_schemas import JobUnderstanding, SkillJudgements
     from app.rag.bm25 import BM25Index
     from app.rag.chunker import Chunk
 
     calls = []
     real = fake_llm.structured
 
-    async def skipping(schema, system, user):
-        result = await real(schema, system, user)
+    async def skipping(schema, system, user, temperature=0.0, *, task=None):
+        result = await real(schema, system, user, temperature, task=task)
         if schema is SkillJudgements:
             calls.append(user.count("## Requirement"))
             if len(calls) == 1:  # first (batched) answer drops requirement 2
@@ -189,8 +194,10 @@ async def test_skipped_requirement_is_reassessed_alone(db, settings, fake_llm, m
 
     fake_llm.structured = skipping
     chunks = [
-        Chunk("c1", 1, "GitHub", "https://github.com/u/rag", "rag", "hybrid rag pipeline with chromadb and bm25"),
-        Chunk("c2", 2, "GitHub", "https://github.com/u/api", "api", "fastapi docker endpoint uvicorn service"),
+        Chunk("c1", 1, "GitHub", "https://github.com/u/rag", "rag", "hybrid rag pipeline with chromadb and bm25",
+              "repo-stats"),
+        Chunk("c2", 2, "GitHub", "https://github.com/u/api", "api", "fastapi docker endpoint uvicorn service",
+              "repo-stats"),
     ]
     job = JobUnderstanding.model_validate(
         {
@@ -213,7 +220,7 @@ async def test_skipped_requirement_is_reassessed_alone(db, settings, fake_llm, m
             ],
         }
     )
-    pipeline = Pipeline(db, settings, fake_llm, None)
+    pipeline = Pipeline(db, settings, fake_llm, None, None)
     skills = await pipeline.assess(job, BM25Index(chunks, [c.text for c in chunks]))
     assert calls == [2, 1]  # one batch, then the skipped requirement on its own
     rag = next(s for s in skills if s.name == "RAG")
@@ -221,8 +228,8 @@ async def test_skipped_requirement_is_reassessed_alone(db, settings, fake_llm, m
 
 
 def test_required_years_caps_readiness():
-    from app.pipeline import cap_job_tier, required_years
-    from app.schemas import Skill
+    from app.pipeline.pipeline import cap_job_tier, required_years
+    from app.pipeline.result import Skill
 
     posting = (
         "Core Responsibilities\n• Build RAG pipelines\nKey Requirements\n• Bachelor's degree\n"
@@ -241,10 +248,10 @@ def test_required_years_caps_readiness():
 
 
 async def test_retired_platform_link_is_skipped_with_explanation(db, settings, fake_llm, respx_mock):
-    from app.pipeline import AnalysisInput, Pipeline, RunState
+    from app.pipeline.pipeline import RunState
 
     async with httpx.AsyncClient() as client:
-        pipeline = Pipeline(db, settings, fake_llm, client)
+        pipeline = make_pipeline(db, settings, fake_llm, client)
         state = RunState("r1")
         docs = await pipeline.scrape(
             state, AnalysisInput(profiles=["https://play.picoctf.org/users/aisyah"], job="Security analyst")
@@ -255,7 +262,7 @@ async def test_retired_platform_link_is_skipped_with_explanation(db, settings, f
 
 
 def test_short_role_input_keeps_its_own_title():
-    from app.pipeline import grounded_title
+    from app.pipeline.pipeline import grounded_title
 
     assert grounded_title("Machine Learning Engineer", "Applied AI Intern") == "Applied AI Intern"
     assert grounded_title("Machine Learning Engineer", "applied ai intern") == "Applied AI Intern"
@@ -269,7 +276,7 @@ def test_short_role_input_keeps_its_own_title():
 
 
 def test_snap_niche_never_guesses_blindly():
-    from app.pipeline import snap_niche
+    from app.pipeline.pipeline import snap_niche
 
     niches = ["AI / Machine learning", "Web development", "Cybersecurity", "Cloud / DevOps", "Data engineering"]
     assert snap_niche("AI", "Applied AI Intern", "", niches) == "AI / Machine learning"  # was "Data engineering"
@@ -279,15 +286,13 @@ def test_snap_niche_never_guesses_blindly():
 
 
 async def test_understand_grounds_a_role_only_input(db, settings, fake_llm):
-    from app.pipeline import Pipeline
-
-    job = await Pipeline(db, settings, fake_llm, None).understand("Applied AI Intern")
+    job = await Pipeline(db, settings, fake_llm, None, None).understand("Applied AI Intern")
     assert job.title == "Applied AI Intern"  # FakeLLM says "Machine Learning Engineer"
     assert job.niche == "AI / Machine learning"
 
 
 def test_tidy_feedback_enforces_specific_feedback():
-    from app.pipeline import tidy_feedback
+    from app.pipeline.pipeline import tidy_feedback
 
     # strong skill: no invented gap, one step at most
     coverage, steps = tidy_feedback(
@@ -307,25 +312,27 @@ def test_tidy_feedback_enforces_specific_feedback():
 
 
 def test_cap_claims_needs_proof_for_strong():
-    from app.pipeline import cap_claims
-    from app.schemas import Evidence
+    from app.pipeline.pipeline import cap_claims
+    from app.pipeline.result import Evidence
 
     def ev(kind):
         return Evidence(source="GitHub", label="x", url="", snippet="", note="", kind=kind)
 
     tier, coverage, steps = cap_claims(3, "Your RAG repo shows retrieval.", ["a: b"], [ev("repo"), ev("resume")])
     assert tier == 2 and coverage == (
-        "Your RAG repo shows retrieval, but only described in your README and resume, not shown in code."
+        "Your RAG repo shows retrieval, but only described in your README and resume, not shown in your work."
     )
     assert steps[0].startswith("Show the code:") and steps[1] == "a: b"
     assert cap_claims(3, "c", [], [ev("repo"), ev("code")])[0] == 3  # code backs the claim
-    assert cap_claims(3, "c", [], [ev("page")])[0] == 3  # third-party pages (Credly, CTFtime, ...) are not claims
+    assert cap_claims(3, "c", [], [ev("repo"), ev("repo-stats")])[0] == 3  # measured repo facts back the claim
+    assert cap_claims(3, "c", [], [ev("credential")])[0] == 3  # third-party records (Credly, CTFtime) are not claims
+    assert cap_claims(3, "c", [], [ev("page")])[0] == 2  # your own website is your own description
     assert cap_claims(3, "c", [], [ev("answer")])[0] == 3  # Stack Overflow answers are public work
     assert cap_claims(2, "c", ["s"], [ev("resume")]) == (2, "c", ["s"])  # partial stays as it was
 
 
 def test_steps_never_ask_for_what_the_repo_shows():
-    from app.pipeline import RepoTokens, drop_shown_steps
+    from app.pipeline.pipeline import RepoTokens, drop_shown_steps
     from app.rag.chunker import Chunk
 
     def chunk(title, text, kind="code"):
@@ -365,7 +372,7 @@ def test_steps_never_ask_for_what_the_repo_shows():
 
 
 def test_problem_areas_are_distinct_and_repeatable():
-    from app.pipeline import PROBLEM_AREAS, problem_areas
+    from app.pipeline.pipeline import PROBLEM_AREAS, problem_areas
 
     first = problem_areas("Applied AI Intern", ["RAG", "Prompt Engineering"])
     assert len(set(first)) == 3 and set(first) <= set(PROBLEM_AREAS)
@@ -373,7 +380,7 @@ def test_problem_areas_are_distinct_and_repeatable():
 
 
 def test_citations_that_reject_themselves_are_dropped():
-    from app.pipeline import rejects_itself
+    from app.pipeline.pipeline import rejects_itself
 
     # the real case: Pac-Man ghost AI cited for "Agentic AI", with a note saying it isn't
     assert rejects_itself(
@@ -399,12 +406,11 @@ def test_citations_that_reject_themselves_are_dropped():
 
 async def test_self_rejecting_citation_leaves_a_gap(monkeypatch):
     from app.config import Settings
-    from app.llm.schemas import Citation, JobUnderstanding, Requirement, SkillJudgement, SkillJudgements
-    from app.pipeline import Pipeline
+    from app.pipeline.llm_schemas import Citation, JobUnderstanding, Requirement, SkillJudgement, SkillJudgements
     from app.rag.chunker import Chunk
 
     class OneShot:
-        async def structured(self, schema, system, user, temperature=0.0):
+        async def structured(self, schema, system, user, temperature=0.0, *, task=None):
             return SkillJudgements(
                 skills=[
                     SkillJudgement(
@@ -419,7 +425,7 @@ async def test_self_rejecting_citation_leaves_a_gap(monkeypatch):
 
     pipeline = Pipeline.__new__(Pipeline)
     pipeline.llm = OneShot()
-    pipeline.settings = Settings(code_evidence=True)
+    pipeline.settings = Settings(_env_file=None)
     requirement = Requirement(
         name="Agentic AI", requirement="Build agentic AI systems", keywords=["agent"], level="core"
     )

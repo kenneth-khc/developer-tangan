@@ -2,6 +2,7 @@ import asyncio
 import time
 import uuid
 
+import httpx
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 
 from app.jobs.market import NICHE_QUERIES, is_stale, market_view, refresh_market
@@ -13,6 +14,70 @@ from app.scrapers.registry import RETIRED_PLATFORMS
 router = APIRouter(prefix="/api")
 MAX_RESUME_BYTES = 5 * 1024 * 1024
 MAX_PROFILES = 12
+SUPPLY_CACHE_SECONDS = 24 * 60 * 60
+
+
+@router.get("/supply")
+async def job_supply(request: Request) -> dict:
+    """Return DOSM's public quarterly unemployed-person estimates by state (thousands)."""
+    state = request.app.state
+    cached = getattr(state, "supply_cache", None)
+    if cached and time.time() - cached["cached_at"] < SUPPLY_CACHE_SECONDS:
+        return cached["payload"]
+
+    try:
+        response = await state.client.get(
+            "https://api.data.gov.my/data-catalogue",
+            params={"id": "lfs_qtr_state", "limit": 1000},
+        )
+        response.raise_for_status()
+        source_rows = response.json()
+        if not isinstance(source_rows, list):
+            raise ValueError("Unexpected dataset response")
+        latest = max((str(row.get("date", "")) for row in source_rows), default="")
+        latest_rows = [row for row in source_rows if row.get("date") == latest]
+        rows = [
+            {
+                "state": row["state"],
+                "date": row["date"],
+                "unemployed_thousands": row["lf_unemployed"],
+                "labour_force_thousands": row.get("lf"),
+                "unemployment_rate": row.get("u_rate"),
+            }
+            for row in latest_rows
+            if row.get("state") != "Malaysia" and row.get("lf_unemployed") is not None
+        ]
+        national_row = next((row for row in latest_rows if row.get("state") == "Malaysia"), None)
+        if national_row:
+            national = {
+                "unemployed_thousands": national_row.get("lf_unemployed"),
+                "unemployment_rate": national_row.get("u_rate"),
+            }
+        else:
+            unemployed = sum(float(row["unemployed_thousands"]) for row in rows)
+            labour_force = sum(float(row["labour_force_thousands"]) for row in rows if row["labour_force_thousands"] is not None)
+            national = {
+                "unemployed_thousands": unemployed,
+                "unemployment_rate": unemployed / labour_force * 100 if labour_force else None,
+            }
+        payload = {
+            "status": "ready",
+            "source": "Department of Statistics Malaysia, Labour Force Survey",
+            "dataset": "lfs_qtr_state",
+            "source_url": "https://data.gov.my/data-catalogue/lfs_qtr_state",
+            "license": "CC BY 4.0",
+            "date": latest,
+            "unit": "thousands of people",
+            "metric": "Unemployed persons (looking for work or available for work)",
+            "national": national,
+            "rows": rows,
+        }
+        state.supply_cache = {"cached_at": time.time(), "payload": payload}
+        return payload
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
+        if cached:
+            return {**cached["payload"], "status": "stale", "message": "Showing the last successful DOSM snapshot."}
+        raise HTTPException(502, "DOSM labour force data is temporarily unavailable.") from error
 
 
 @router.get("/health")

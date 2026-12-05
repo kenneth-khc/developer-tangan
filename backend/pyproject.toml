@@ -1,47 +1,30 @@
 [project]
-name = "developer-tangan-backend"
+name = "profile-analyzer"
 version = "0.1.0"
-description = "DeveloperTangan backend: scrape public profiles, BM25 retrieval, local LLM (Ollama) decisions."
-requires-python = ">=3.11"
+description = "Parse GitHub, websites and resumes into one profile and score it against a target job; the DeveloperTangan backend"
+requires-python = ">=3.12"
 dependencies = [
-    "fastapi>=0.115",
-    "uvicorn[standard]>=0.30",
-    "python-multipart>=0.0.9",
-    "pydantic>=2.7",
-    "pydantic-settings>=2.3",
-    "httpx>=0.27",
-    "langchain-core>=0.3",
-    "langchain-ollama>=0.2",
-    "trafilatura>=1.12",
-    "pypdf>=4.2",
-    "kaggle>=1.6",
-    "six>=1.16",  # kaggle 2.x imports six without declaring it
+    "fastapi",
+    "opentelemetry-api<1.46",  # fastapi 0.165 telemetry breaks with 1.46 (get_logger signature)
+    "uvicorn",
+    "httpx",
+    "pydantic>=2",
+    "python-multipart",
+    "beautifulsoup4",
+    "pypdf",
+    "python-docx",
+    # the /api pipeline (the DeveloperTangan frontend)
+    "langchain-core",
+    "langchain-openai",  # every model is called through ChatOpenAI (OpenAI-compatible APIs)
+    "trafilatura",  # readable text from any page (CTFtime, itch.io, Credly, Devpost, job postings)
+    "pydantic-settings",
+    "python-dotenv",
 ]
-
-[project.optional-dependencies]
-browser = ["playwright>=1.45"]
 
 [dependency-groups]
-dev = [
-    "pytest>=8",
-    "pytest-asyncio>=0.23",
-    "respx>=0.21",
-    "ruff>=0.5",
-]
-
-[tool.uv]
-package = false
+dev = ["pytest", "pytest-asyncio", "respx"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+pythonpath = [".", "tests"]
 testpaths = ["tests"]
-
-[tool.ruff]
-line-length = 120
-target-version = "py311"
-
-[tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "SIM", "ASYNC"]
-
-[tool.ruff.lint.flake8-bugbear]
-extend-immutable-calls = ["fastapi.File", "fastapi.Form", "fastapi.Depends"]

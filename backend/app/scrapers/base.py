@@ -1,10 +1,12 @@
 from dataclasses import dataclass
+from collections.abc import Awaitable, Callable
 from typing import Protocol
 from urllib.parse import urlparse
 
 import httpx
 
 from app.config import Settings
+from app.parsers.website import assert_public_url
 
 MAX_DOC_CHARS = 8000
 
@@ -16,7 +18,7 @@ class ScrapeError(Exception):
 @dataclass
 class Document:
     source: str  # platform name shown in the UI, e.g. "GitHub"
-    kind: str  # profile | repo | notebook | dataset | model | space | answer | stats | resume | page
+    kind: str  # see pipeline/grounding.py: CLAIM_KINDS (the user's own words) vs everything else (proof)
     url: str
     title: str
     text: str
@@ -26,6 +28,7 @@ class Document:
 class ScrapeContext:
     client: httpx.AsyncClient
     settings: Settings
+    check_url: Callable[[str], Awaitable[None]] = assert_public_url  # SSRF check; tests swap it
 
 
 class Scraper(Protocol):

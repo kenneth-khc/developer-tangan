@@ -18,6 +18,31 @@ let activeModal = null;
 let returnFocus = null;
 let toastTimer;
 let contributionId = 5;
+let jobSupplyLoaded = false;
+let jobSupplyByState = new Map();
+let jobSupplyNational = null;
+let jobSupplyDate = null;
+
+async function loadJobSupply() {
+  if (jobSupplyLoaded) return;
+  jobSupplyLoaded = true;
+  try {
+    const response = await fetch("/api/supply");
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || "Could not load public labour data.");
+    const stateAlias = { "Pulau Pinang": "Penang", "W.P. Kuala Lumpur": "Kuala Lumpur", "W.P. Labuan": "Labuan", "W.P. Putrajaya": "Putrajaya" };
+    jobSupplyByState = new Map(data.rows.map((row) => [stateAlias[row.state] || row.state, row]));
+    jobSupplyNational = data.national;
+    jobSupplyDate = data.date;
+    renderExploreMap();
+  } catch (error) {
+    jobSupplyLoaded = false;
+    $("exploreMapUnemployed").textContent = "Unavailable";
+    $("exploreMapUnemploymentRate").textContent = "—";
+    $("exploreMapRegionNote").textContent = `${error.message} DOSM data could not be loaded.`;
+    $("exploreMapRegionNote").classList.remove("hidden");
+  }
+}
 
 function toast(message) {
   clearTimeout(toastTimer);
@@ -1567,8 +1592,18 @@ function renderExploreMap() {
   $("exploreMapDemand").textContent = demand.toLocaleString();
   $("exploreMapGap").textContent = exploreSigned(demand - supply);
   const note = $("exploreMapRegionNote");
-  note.textContent = district ? `Illustrative district estimate. Listings cover ${district.state} and online.`
+  const labourState = district?.state || (exploreSelected === "all" ? null : exploreSelected);
+  const labourRow = labourState ? jobSupplyByState.get(labourState) : jobSupplyNational;
+  $("exploreMapUnemployed").textContent = labourRow ? `${Number(labourRow.unemployed_thousands).toFixed(1)}k` : jobSupplyLoaded ? "Unavailable" : "Loading…";
+  $("exploreMapUnemploymentRate").textContent = labourRow?.unemployment_rate != null ? `${Number(labourRow.unemployment_rate).toFixed(1)}%` : "—";
+  note.textContent = district ? `DOSM labour statistics are only available for ${district.state}, not by district. Map demo estimates for other figures are illustrative.`
     : exploreGeometry && exploreSelected !== "all" && !exploreGeometry.states.has(exploreSelected) ? "This territory has no separate outline in the reference." : "";
+  if (jobSupplyDate && labourRow) {
+    const month = Number(jobSupplyDate.slice(5, 7));
+    const period = `${jobSupplyDate.slice(0, 4)} Q${Math.floor((month - 1) / 3) + 1}`;
+    const sourceNote = `DOSM labour estimate for ${period}.`;
+    note.textContent = `${note.textContent ? `${note.textContent} ` : ""}${sourceNote} Other map demo estimates are illustrative.`;
+  }
   note.classList.toggle("hidden", !note.textContent);
   renderExploreKey(rows, nicheIndex);
   renderExploreEvidence(rows, nicheIndex);
@@ -1606,6 +1641,7 @@ function renderExploreMap() {
 }
 
 function renderExplore() {
+  if (!jobSupplyLoaded && !jobSupplyDate) loadJobSupply();
   renderExploreMap();
 }
 

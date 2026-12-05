@@ -10,7 +10,6 @@ not total openings in the market.
 import asyncio
 import hashlib
 import logging
-import re
 import time
 from typing import Any
 
@@ -18,6 +17,7 @@ import httpx
 
 from app.config import Settings
 from app.db import Database
+from app.jobs.niche import classify_niche
 from app.jobs.serpapi import clean_description, fetch_page
 
 log = logging.getLogger(__name__)
@@ -29,17 +29,6 @@ NICHE_QUERIES = {
     "Cloud / DevOps": "devops engineer",
     "Data engineering": "data engineer",
     "Game development": "game developer",
-}
-
-NICHE_KEYWORDS = {
-    "AI / Machine learning": (
-        r"machine learning|\bml\b|\bai\b|data scien|deep learning|computer vision|\bnlp\b|\bllm|mlops"
-    ),
-    "Cybersecurity": r"secur|cyber|\bsoc\b|penetration|pentest|\bsiem\b|\bgrc\b|infosec",
-    "Cloud / DevOps": r"devops|cloud|\bsre\b|site reliability|kubernetes|platform engineer|\baws\b|azure|\bgcp\b",
-    "Data engineering": r"data engineer|\betl\b|analytics engineer|\bbi\b|data platform|data warehouse|big data",
-    "Game development": r"\bgame|unity|unreal|gameplay",
-    "Web development": r"front.?end|back.?end|full.?stack|web dev|react|angular|\bvue|node|php|laravel|wordpress",
 }
 
 # Explicit state names (and spellings) are matched first, rightmost wins ("City, State, Malaysia").
@@ -107,15 +96,6 @@ def classify_state(location: str) -> str | None:
     for state, cities in STATE_CITIES.items():
         if any(city in text for city in cities):
             return state
-    return None
-
-
-def classify_niche(title: str, description: str = "") -> str | None:
-    for text in (title, description[:400]):
-        lowered = (text or "").lower()
-        for niche, pattern in NICHE_KEYWORDS.items():
-            if re.search(pattern, lowered):
-                return niche
     return None
 
 

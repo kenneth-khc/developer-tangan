@@ -4,9 +4,10 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app.jobs.market import classify_niche, classify_state, market_view, refresh_market
+from app.jobs.market import classify_state, market_view, refresh_market
+from app.jobs.niche import classify_niche
 from app.jobs.serpapi import clean_description, normalize
-from app.main import create_app
+from app.main import app
 
 
 @pytest.mark.parametrize(
@@ -131,24 +132,46 @@ async def test_market_view_merges_analysis_postings(db, settings):
     ]
 
 
-def test_market_api_disabled_without_key(settings, fake_llm):
-    with TestClient(create_app(settings, llm=fake_llm)) as client:
+def test_market_api_disabled_without_key(respx_mock):
+    respx_mock.route(host="testserver").pass_through()
+    with TestClient(app) as client:
         body = client.get("/api/market").json()
         assert body["status"] == "disabled" and body["postings"] == []
         assert client.post("/api/market/refresh").status_code == 400
 
 
-def test_market_api_refreshes_when_stale(settings, fake_llm, respx_mock):
-    settings.serpapi_key = "k"
+def test_market_api_refreshes_when_stale(respx_mock):
+    respx_mock.route(host="testserver").pass_through()
     respx_mock.get("https://serpapi.com/search.json").respond(json=serp_page(["Game Dev"], "Kuching, Sarawak"))
-    with TestClient(create_app(settings, llm=fake_llm)) as client:
-        first = client.get("/api/market").json()
-        assert first["status"] == "refreshing"
-        deadline = time.time() + 5
-        while time.time() < deadline:
+    with TestClient(app) as client:
+        settings = client.app.state.settings  # shared by every test (get_settings is cached): restore it
+        settings.serpapi_key = "k"
+        try:
+            first = client.get("/api/market").json()
+            assert first["status"] == "refreshing"
+            deadline = time.time() + 5
+            while time.time() < deadline:
+                body = client.get("/api/market").json()
+                if body["status"] != "refreshing":
+                    break
+                time.sleep(0.05)
+            assert body["status"] == "ready" and body["searches_used"] == 6  # 6 niches, no next page
+            assert client.post("/api/market/refresh").status_code == 429  # refreshed < 1 hour ago
+        finally:
+            settings.serpapi_key = None
+
+
+def test_market_api_disabled_in_demo_mode(respx_mock):
+    """DATA_SOURCE=demo keeps the map off SerpAPI even with a key (the free deploy's database resets on restart)."""
+    respx_mock.route(host="testserver").pass_through()
+    serp = respx_mock.get("https://serpapi.com/search.json").respond(json=serp_page(["Game Dev"], "Kuching, Sarawak"))
+    with TestClient(app) as client:
+        settings = client.app.state.settings  # shared by every test (get_settings is cached): restore it
+        settings.serpapi_key, settings.data_source = "k", "demo"
+        try:
             body = client.get("/api/market").json()
-            if body["status"] != "refreshing":
-                break
-            time.sleep(0.05)
-        assert body["status"] == "ready" and body["searches_used"] == 6  # 6 niches, no next page
-        assert client.post("/api/market/refresh").status_code == 429  # refreshed < 1 hour ago
+            assert body["status"] == "disabled" and "DATA_SOURCE=demo" in body["message"]
+            assert client.post("/api/market/refresh").status_code == 400
+            assert serp.call_count == 0
+        finally:
+            settings.serpapi_key, settings.data_source = None, None
