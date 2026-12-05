@@ -18,12 +18,17 @@ import {
   X,
 } from "lucide-react"
 
-import { api, type AnalysisStatus, type AssessmentResult, type EventItem, type Evidence, type Job, type Project, type StaticData, type Tier } from "@/lib/api"
-import { dateLabel, today } from "@/lib/format"
+import { api, type AnalysisStatus, type AssessmentResult, type EventItem, type Evidence, type Project, type StaticData, type Tier } from "@/lib/api"
+import { dateLabel, safeUrl, today } from "@/lib/format"
 import { MOCK_STATIC, runMockAnalysis, type MockInput } from "@/lib/mock"
 import { cn } from "@/lib/utils"
+import { JobCard, Section } from "@/components/job"
 import { Contribute } from "@/views/Contribute"
 import { Explore } from "@/views/Explore"
+import { Home } from "@/views/Home"
+import logoSplitDark from "@/assets/brand/devtangan_split_dark.svg"
+import logoSplitLight from "@/assets/brand/devtangan_split_light.svg"
+import { StickerField } from "@/components/landing/StickerField"
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -65,8 +70,6 @@ const PLATFORM_LOGOS: Record<string, string> = {
 const DARK_LOGOS = new Set(["GitHub", "Devpost"])
 const RESUME_MAX_BYTES = 5 * 1024 * 1024
 
-const safeUrl = (url: string) => (/^https?:\/\//i.test(url || "") ? url : "")
-
 function profileHost(value: string): string | null {
   try {
     const url = new URL(/^[a-z][a-z\d+.-]*:/i.test(value) ? value : `https://${value}`)
@@ -99,11 +102,12 @@ function useTheme(): [Theme, () => void] {
 
 const API_MODE_KEY = "api-mode"
 
-export type Route = "analyze" | "explore" | "contribute"
+export type Route = "home" | "analyze" | "explore" | "contribute" | "rewards"
 const ROUTES: Route[] = ["analyze", "explore", "contribute"]
+// Anything unknown (including no hash) opens the landing page, as in frontend/.
 const routeOf = (): Route => {
   const hash = location.hash.slice(1)
-  return ROUTES.includes(hash as Route) ? (hash as Route) : "analyze"
+  return ROUTES.includes(hash as Route) || hash === "rewards" ? (hash as Route) : "home"
 }
 
 function useRoute(): Route {
@@ -119,21 +123,24 @@ function useRoute(): Route {
   return route
 }
 
-const HEROES: Record<Route, { badge: string; title: string; text: string }> = {
+const HEROES: Record<Exclude<Route, "home">, { badge?: string; title: string; text: string }> = {
   analyze: {
-    badge: "Evidence-based upskilling for Malaysian developers",
     title: "See yourself the way employers do.",
     text: "Paste your public profiles and the job you want — we map your evidence to every requirement and rate it in three tiers.",
   },
   explore: {
-    badge: "Malaysia's tech landscape",
-    title: "Explore where tech is growing.",
-    text: "Compare demand across niches, then find events, communities and institutions near you before committing to a goal.",
+    title: "Explore where tech is hiring.",
+    text: "See where each niche is hiring across Malaysia on a live 3D map, then find events, communities and institutions near you before committing to a goal.",
   },
   contribute: {
     badge: "Community-powered event feed",
     title: "Share events, earn rewards.",
     text: "Report Malaysian tech events, follow their validation, and redeem points for partner vouchers and badges.",
+  },
+  rewards: {
+    badge: "A thank you for building the community",
+    title: "Quality rewards",
+    text: "Redeem your contribution points for partner perks and community recognition.",
   },
 }
 
@@ -147,6 +154,7 @@ export default function App() {
   const live = reachable && preferLive
   const [events, setEvents] = useState<EventItem[]>([])
   const [toast, setToast] = useState<{ id: number; message: string } | null>(null)
+  const [contributorLoggedIn, setContributorLoggedIn] = useState(false)
   useEffect(() => {
     const use = (loaded: StaticData, isReachable: boolean) => {
       setData(loaded)
@@ -195,10 +203,12 @@ export default function App() {
         live={live}
         apiBusy={!data || probing}
         onToggleApi={() => void toggleApi()}
+        contributorLoggedIn={contributorLoggedIn}
       />
       <main className="mx-auto max-w-5xl px-5 pb-24">
-        <Hero key={route} theme={theme} {...HEROES[route]} />
-        {data && !reachable && (
+        {route === "home" && <Home theme={theme} />}
+        {route !== "home" && <Hero key={route} theme={theme} pattern={route === "analyze" || route === "explore"} {...HEROES[route]} />}
+        {data && !reachable && route !== "home" && (
           <Alert className="mb-6">
             <Info />
             <AlertTitle>Running offline with sample data</AlertTitle>
@@ -221,9 +231,9 @@ export default function App() {
         {data && (
           <>
             <div hidden={route !== "analyze"}><Analyze data={data} live={live} events={events} /></div>
-            <div hidden={route !== "explore"}><Explore data={data} events={events} /></div>
-            <div hidden={route !== "contribute"}>
-              <Contribute data={data} events={events} onPublish={(event) => setEvents((list) => [...list, event])} notify={notify} />
+            <div hidden={route !== "explore"}><Explore data={data} events={events} live={live} active={route === "explore"} notify={notify} /></div>
+            <div hidden={route !== "contribute" && route !== "rewards"}>
+              <Contribute data={data} events={events} onPublish={(event) => setEvents((list) => [...list, event])} notify={notify} showingRewards={route === "rewards"} onLoginChange={setContributorLoggedIn} />
             </div>
           </>
         )}
@@ -249,6 +259,7 @@ function Header({
   live,
   apiBusy,
   onToggleApi,
+  contributorLoggedIn,
 }: {
   theme: Theme
   route: Route
@@ -256,22 +267,30 @@ function Header({
   live: boolean
   apiBusy: boolean
   onToggleApi: () => void
+  contributorLoggedIn: boolean
 }) {
   return (
     <header className="sticky top-0 z-20 border-b bg-background/80 backdrop-blur-md dark:bg-[#010409]/85">
-      <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3">
-        <a href="#analyze" className="mr-auto text-[17px] tracking-tight">
-          Developer<b className="bg-gradient-to-r from-cyan-700 to-cyan-500 dark:from-[#79c0ff] dark:to-[#58a6ff] bg-clip-text text-transparent">Tangan</b>
+      {/* positioned like frontend/'s .topbar: full window width, 28px sides, 68px tall, 36px between logo and tabs
+          (16px sides / 20px gap on tablets; on phones 10px sides with the tabs on their own row) */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-2 px-2.5 py-2 sm:min-h-[68px] sm:gap-x-5 sm:px-4 sm:py-0 md:gap-x-9 md:px-7">
+        <a href="#home" className="rounded-md transition-opacity hover:opacity-80 sm:mr-5" aria-label="DeveloperTangan home" title="Home">
+          {/* the wide logo from frontend/'s header; a white-text variant in dark mode */}
+          <img
+            src={theme === "dark" ? logoSplitDark : logoSplitLight}
+            alt="DeveloperTangan"
+            className="block h-[42px] w-auto max-w-[205px] origin-left scale-[1.2] object-contain sm:h-[54px]"
+          />
         </a>
-        <nav className="order-last flex w-full gap-1 rounded-lg bg-muted p-1 text-sm sm:order-none sm:w-auto">
+        <nav className="order-last flex w-full gap-1 text-sm sm:order-none sm:w-auto">
           {ROUTES.map((name) => (
             <a
               key={name}
               href={`#${name}`}
               aria-current={route === name ? "page" : undefined}
               className={cn(
-                "flex-1 rounded-md px-3 py-1 text-center capitalize sm:flex-none",
-                route === name ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground",
+                "flex-1 rounded-md px-3 py-1 text-center capitalize transition-colors sm:flex-none",
+                route === name ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
               )}
             >
               {name}
@@ -281,6 +300,7 @@ function Header({
         <Button
           variant="outline"
           size="sm"
+          className="ml-auto"
           onClick={onToggleApi}
           disabled={apiBusy}
           aria-pressed={live}
@@ -291,6 +311,14 @@ function Header({
             className={cn("size-2 rounded-full", live ? "bg-emerald-500" : "bg-muted-foreground/40", apiBusy && "animate-pulse")}
           />
           Live API
+        </Button>
+        <Button
+          asChild
+          variant="outline"
+          size="sm"
+          className={contributorLoggedIn ? "" : "hidden"}
+        >
+          <a href="#rewards" aria-current={route === "rewards" ? "page" : undefined}>Quality rewards</a>
         </Button>
         <Button
           variant="ghost"
@@ -306,27 +334,57 @@ function Header({
   )
 }
 
-function Hero({ theme, badge, title, text }: { theme: Theme; badge: string; title: string; text: string }) {
+function Hero({
+  theme,
+  pattern: usePattern = false,
+  badge,
+  title,
+  text,
+}: {
+  theme: Theme
+  /** the landing page's sticker pattern instead of the glyph matrix */
+  pattern?: boolean
+  /** small pill above the title; none when left out */
+  badge?: string
+  title: string
+  text: string
+}) {
   return (
     <section className="relative isolate mb-8 pt-14 pb-10">
       {/* full window width, while the hero text stays in the content column */}
-      <div className="absolute inset-y-0 left-1/2 -z-10 w-screen -translate-x-1/2">
-        <GlyphMatrix
-          glyphs="01·•+*/\<>="
-          cellSize={14}
-          mutationRate={0.04}
-          interval={90}
-          fadeBottom={0.6}
-          color={theme === "dark" ? "#8b949e" : "#6B7280"}
-        />
-      </div>
-      <BlurFade delay={0.05} inView>
-        <div className="mb-4 inline-flex rounded-full border bg-background/70 px-3 py-1 text-xs">
-          <AnimatedShinyText className="inline-flex items-center gap-1.5">
-            <Sparkles className="size-3.5" /> {badge}
-          </AnimatedShinyText>
+      {usePattern ? (
+        <>
+          {/* the landing page's pattern at 80% tile size (stickers sit closer together), same opacity and dark-mode muting, each hand
+              breathing on its own rhythm; fades out at the sides and towards the content below */}
+          <StickerField
+            tileWidth={798}
+            pulse
+            className="absolute inset-y-0 left-1/2 -z-10 w-screen -translate-x-1/2 opacity-[.36] [mask-image:linear-gradient(to_right,transparent,#000_12%,#000_88%,transparent),linear-gradient(to_bottom,#000_40%,transparent)] [mask-composite:intersect] dark:opacity-[.55] dark:saturate-[.65]"
+          />
+          {/* a soft patch of page colour behind the heading and text, as on the landing page */}
+          <div aria-hidden className="absolute top-8 -left-10 -z-10 h-[calc(100%-1rem)] w-[min(44rem,calc(100%+5rem))] rounded-[48px] bg-background blur-lg" />
+        </>
+      ) : (
+        <div className="absolute inset-y-0 left-1/2 -z-10 w-screen -translate-x-1/2">
+          <GlyphMatrix
+            glyphs="01·•+*/\<>="
+            cellSize={14}
+            mutationRate={0.04}
+            interval={90}
+            fadeBottom={0.6}
+            color={theme === "dark" ? "#8b949e" : "#6B7280"}
+          />
         </div>
-      </BlurFade>
+      )}
+      {badge && (
+        <BlurFade delay={0.05} inView>
+          <div className="mb-4 inline-flex rounded-full border bg-background/70 px-3 py-1 text-xs">
+            <AnimatedShinyText className="inline-flex items-center gap-1.5">
+              <Sparkles className="size-3.5" /> {badge}
+            </AnimatedShinyText>
+          </div>
+        </BlurFade>
+      )}
       <BlurFade delay={0.12} inView>
         <h1 className="max-w-2xl text-4xl font-semibold tracking-tight sm:text-5xl">{title}</h1>
       </BlurFade>
@@ -802,7 +860,7 @@ function Results({ result, warnings, mock, location, events }: { result: Assessm
           <CardContent>
             {result.jobs.length ? (
               <div className="grid gap-4 md:grid-cols-3">
-                {result.jobs.map((job) => <JobCard key={job.url + job.title} job={job} />)}
+                {result.jobs.map((job) => <JobCard key={job.url + job.title} job={job} badge={<TierBadge tier={job.tier} label={JOB_TIERS[job.tier]} />} />)}
               </div>
             ) : (
               <p className="text-sm text-muted-foreground">No live job postings right now. See the notes above.</p>
@@ -846,15 +904,6 @@ function TierBadge({ tier, label }: { tier: Tier; label?: string }) {
     <span className={cn("inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset", TIERS[tier].badge)}>
       {label ?? TIERS[tier].label}
     </span>
-  )
-}
-
-function Section({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="grid gap-2">
-      <p className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">{label}</p>
-      {children}
-    </div>
   )
 }
 
@@ -991,76 +1040,4 @@ function Upskilling({ result, location, events }: { result: AssessmentResult; lo
       </Section>
     </>
   )
-}
-
-function JobCard({ job }: { job: Job }) {
-  const [open, setOpen] = useState(false)
-  const url = safeUrl(job.url)
-  const meta = [job.location, job.schedule, job.remote ? "Remote-friendly" : "", job.posted].filter(Boolean)
-  return (
-    <>
-      <div className="flex flex-col gap-2 rounded-xl border p-4 transition-shadow hover:shadow-md">
-        <TierBadge tier={job.tier} label={JOB_TIERS[job.tier]} />
-        <h3 className="mt-1 leading-snug font-semibold">{job.title}</h3>
-        <p className="text-sm">{job.company}</p>
-        <p className="text-xs text-muted-foreground">{job.location}</p>
-        <div className="mt-auto flex items-center justify-between pt-2">
-          <span className="text-xs">{job.salary}</span>
-          <Button size="sm" variant="outline" onClick={() => setOpen(true)}>Details</Button>
-        </div>
-      </div>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[85svh] gap-5 overflow-y-auto p-6 sm:max-w-2xl sm:p-8">
-          <DialogHeader className="pr-6">
-            <div><TierBadge tier={job.tier} label={JOB_TIERS[job.tier]} /></div>
-            <DialogTitle className="pt-1">{job.title}</DialogTitle>
-            <DialogDescription>
-              <span className="font-medium text-foreground">{job.company}</span> · {meta.join(" · ")}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex flex-wrap gap-1.5">
-            {[job.salary, job.via ? `via ${job.via}` : ""].filter(Boolean).map((fact) => (
-              <Badge key={fact} variant="secondary">{fact}</Badge>
-            ))}
-          </div>
-          <JobText text={job.description} />
-          {(job.highlights ?? []).map((h) => (
-            <Section key={h.title} label={h.title}>
-              <ul className="list-disc pl-5 text-sm">{h.items.map((item) => <li key={item}>{item}</li>)}</ul>
-            </Section>
-          ))}
-          {url && (
-            <div className="flex justify-end">
-              <Button asChild>
-                <a href={url} target="_blank" rel="noopener noreferrer">View full posting <ArrowUpRight /></a>
-              </Button>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
-    </>
-  )
-}
-
-// Cleaned job text (see clean_description): blank lines separate blocks, bullets start with "• ".
-function JobText({ text }: { text: string }) {
-  const blocks: ReactNode[] = []
-  let bullets: string[] = []
-  const lines = String(text || "").split("\n").map((l) => l.trim())
-  const flush = () => {
-    if (bullets.length) blocks.push(<ul key={blocks.length} className="list-disc pl-5">{bullets.map((b) => <li key={b}>{b}</li>)}</ul>)
-    bullets = []
-  }
-  lines.forEach((line, i) => {
-    if (!line) return flush()
-    if (line.startsWith("• ")) return void bullets.push(line.slice(2))
-    flush()
-    const field = line.match(/^([A-Z][\w &/-]{1,24}):\s+(.+)$/)
-    const next = lines.slice(i + 1).find(Boolean)
-    if (field) blocks.push(<p key={blocks.length}><strong>{field[1]}:</strong> {field[2]}</p>)
-    else if (next && line.length <= 48 && !/[.!?,;:]$/.test(line)) blocks.push(<h5 key={blocks.length} className="pt-2 font-semibold">{line}</h5>)
-    else blocks.push(<p key={blocks.length}>{line}</p>)
-  })
-  flush()
-  return <div className="grid gap-2 text-sm leading-relaxed text-foreground/90">{blocks}</div>
 }

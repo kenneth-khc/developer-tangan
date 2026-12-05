@@ -15,3 +15,6 @@ __pycache__/
 # Temporary store (scraped data, job cache)
 *.db
 *.db-journal
+
+#shunqi
+.local

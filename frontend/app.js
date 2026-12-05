@@ -61,10 +61,34 @@ function populateSelect(id, values, firstLabel) {
   values.forEach((value) => $(id).add(new Option(value, value)));
 }
 
+function setTheme(theme, persist = true) {
+  const dark = theme === "dark";
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  $("brandLogo").src = dark ? "logo/devtangan_split_dark_white.svg" : "logo/devtangan%20logo%20split%20dark%20.svg";
+  $("homeLogo").src = dark ? "logo/devtangan_dark.svg" : "logo/devtangan_light.svg";
+  const toggle = $("themeToggle");
+  toggle.setAttribute("aria-pressed", String(dark));
+  toggle.setAttribute("aria-label", `Switch to ${dark ? "light" : "dark"} mode`);
+  toggle.title = `Switch to ${dark ? "light" : "dark"} mode`;
+  if (persist) {
+    try { localStorage.setItem("devtangan-theme", dark ? "dark" : "light"); } catch {}
+  }
+}
+
 function route() {
   closeModal();
   const requested = location.hash.slice(1);
-  const current = ["analyze", "explore", "contribute"].includes(requested) ? requested : "analyze";
+  let current = ["home", "analyze", "explore", "community", "contribute", "rewards", "login", "profile"].includes(requested) ? requested : "home";
+  // Pages that need an account send you to log in first, then back.
+  if (PROTECTED_ROUTES.has(current) && !session) {
+    authNext = current;
+    current = "login";
+    history.replaceState(null, "", `${location.pathname}${location.search}#login`);
+  } else if (current === "login" && session) {
+    current = authNext || "analyze";
+    authNext = null;
+    history.replaceState(null, "", `${location.pathname}${location.search}#${current}`);
+  }
   document.querySelectorAll(".view").forEach((view) => view.classList.toggle("hidden", view.id !== `view-${current}`));
   document.querySelectorAll("[data-route]").forEach((link) => {
     const active = link.dataset.route === current;
@@ -72,8 +96,16 @@ function route() {
     if (active) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   });
-  if (current === "explore") { renderExplore(); renderDirectory(); }
+  if (current === "explore") renderExplore();
+  if (current === "community") renderDirectory();
   if (current === "contribute") renderContributor();
+  if (current === "rewards") renderRewards();
+  if (current === "login") renderLogin();
+  if (current === "profile") renderProfile();
+  if (current === "analyze") {
+    linkReturn = null;
+    renderAnalyze();
+  }
   window.scrollTo({ top: 0, behavior: "instant" });
 }
 
@@ -92,6 +124,7 @@ function closeModal() {
   if (!activeModal) return;
   activeModal.classList.add("hidden");
   activeModal = null;
+  shop.detail = null;
   document.body.style.overflow = "";
   document.querySelector("main").inert = false;
   document.querySelector("header").inert = false;
@@ -105,39 +138,191 @@ function showDetail(title, content) {
   openModal("detailModal");
 }
 
-function recognizeProfile(value) {
+// ---- Analyze ---------------------------------------------------------------------------------------------------
+// Runs entirely in the browser: a sample analysis adapts one of the canned assessments in data.js to the profiles
+// and job you enter (evidence only from platforms you listed, tiers lowered for what's missing).
+
+const RESUME_MAX_BYTES = 5 * 1024 * 1024;
+const onHost = (hostname, host) => hostname === host || hostname.endsWith(`.${host}`);
+const safeUrl = (url) => (/^https?:\/\//i.test(url || "") ? url : "");
+let resumeFile = null;
+let analysisRunning = false;
+
+function profileHost(value) {
   try {
     const url = new URL(/^[a-z][a-z\d+.-]*:/i.test(value) ? value : `https://${value}`);
     if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) return null;
-    return MOCK.platforms.find((platform) => url.hostname === platform.host || url.hostname.endsWith(`.${platform.host}`)) || null;
+    return url;
   } catch {
     return null;
   }
+}
+
+function recognizeProfile(value) {
+  const url = profileHost(value);
+  return url ? MOCK.platforms.find((platform) => onHost(url.hostname, platform.host)) || null : null;
+}
+
+function retiredProfile(value) {
+  const url = profileHost(value);
+  return url ? MOCK.retired_platforms.find((platform) => platform.hosts.some((host) => onHost(url.hostname, host))) || null : null;
 }
 
 function profileLines() {
   return $("profiles").value.split(/\n/).map((line) => line.trim()).filter(Boolean);
 }
 
-function renderPlatforms() {
-  const detected = [...new Set(profileLines().map(recognizeProfile).filter(Boolean).map((platform) => platform.name))];
-  $("platformsList").innerHTML = MOCK.platforms.map((platform) => `<li class="${detected.includes(platform.name) ? "on" : ""}"><span>${escapeHTML(platform.name)}</span><span class="dot" aria-hidden="true"></span></li>`).join("");
-  $("detected").innerHTML = detected.map((name) => `<span class="chip ok">${escapeHTML(name)} · recognized</span>`).join("");
-  const unsupported = profileLines().filter((line) => !recognizeProfile(line)).length;
-  if (unsupported) $("detected").insertAdjacentHTML("beforeend", `<span class="chip bad">${unsupported} unrecognized ${unsupported === 1 ? "link" : "links"}</span>`);
+function pickResume(file) {
+  showError("analysisError", "");
+  if (!file) return setResume(null);
+  if (!/\.(pdf|txt)$/i.test(file.name)) return showError("analysisError", "Your resume must be a PDF or .txt file.");
+  if (file.size > RESUME_MAX_BYTES) return showError("analysisError", "Your resume is over 5 MB. Export a smaller PDF and try again.");
+  setResume(file);
 }
 
-function pickAssessment(text) {
-  if (/machine learning|\bml\b|\bai\b|data scien|artificial intelligence|model|pandas/i.test(text)) return MOCK.assessments.ml;
-  if (/cyber|security|\bsoc\b|\bsiem\b|blue.team|ctf/i.test(text)) return MOCK.assessments.security;
-  if (/frontend|front.end|react|\bui\b|\bcss\b|accessibility/i.test(text)) return MOCK.assessments.web;
-  return MOCK.assessments.backend;
+function setResume(file) {
+  resumeFile = file;
+  if (!file) $("resume").value = "";
+  $("resumeName").textContent = file ? file.name : "";
+  $("resumeSize").textContent = file ? `${Math.ceil(file.size / 1024)} KB` : "";
+  $("resumeAttached").classList.toggle("hidden", !file);
+  $("resumeDrop").classList.toggle("hidden", Boolean(file));
+}
+
+// Mirrors STAGES in backend/app/pipeline.py.
+const ANALYSIS_STAGES = [
+  ["scrape", "Fetching your public profiles…"],
+  ["understand", "Reading the job requirements…"],
+  ["index", "Indexing your evidence…"],
+  ["assess", "Matching evidence to each requirement…"],
+  ["projects", "Designing projects for your gaps…"],
+  ["resources", "Picking learning resources…"],
+  ["jobs", "Finding jobs that fit you today…"]
+];
+const ANALYSIS_TOPICS = [
+  ["ml", /\b(machine learning|ml|ai|data|models?|pandas|python|pytorch|tensorflow|scikit|llms?|nlp)\b/gi],
+  ["web", /\b(front[- ]?end|react|vue|angular|css|html|ui|ux|accessib\w*|javascript|typescript|next\.?js)\b/gi],
+  ["backend", /\b(back[- ]?end|apis?|rest|node(\.js)?|express|sql|postgres\w*|databases?|microservices?|auth\w*)\b/gi],
+  ["security", /\b(security|cyber\w*|soc|siem|incidents?|threats?|pen(etration)?[- ]?test\w*|ctfs?|forensics?|vulnerabilit\w*)\b/gi]
+];
+const SAMPLE_HANDLE = /\/(aisyah-dev|aisyahr|aisyah)(?=\/|$)/;
+const EVIDENCE_SOURCE_KINDS = { GitHub: "repo", GitLab: "repo", Kaggle: "notebook" };
+const EVIDENCE_KINDS = { code: "Code", config: "Config", repo: "README", profile: "Profile", notebook: "Notebook", resume: "Resume" };
+const CODE_KINDS = new Set(["code", "config"]);
+const SENIORITY = {
+  entry: { label: "Entry-level role", note: "Close the gaps to move every requirement up a tier." },
+  mid: { label: "Mid-level role", note: "Mid-level roles expect real, non-trivial use beyond tutorials." },
+  senior: { label: "Senior / specialized role", note: "Senior roles expect production depth and ownership." }
+};
+
+function pickAssessment(job, platforms) {
+  const scores = ANALYSIS_TOPICS.map(([key, pattern]) => [key, job.match(pattern)?.length ?? 0]);
+  if (platforms.includes("CTFtime")) scores.find(([key]) => key === "security")[1] += 2;
+  const [best] = scores.reduce((top, entry) => (entry[1] > top[1] ? entry : top));
+  return MOCK.assessments[best] || MOCK.assessments.ml;
+}
+
+function roleTitle(job, fallback) {
+  const first = job.trim().split("\n")[0].trim();
+  if (!first || /^https?:\/\//i.test(first)) return fallback;
+  const title = first.split(/\s+[—–|-]\s+/)[0].replace(/^(role|position|title):\s*/i, "").trim();
+  return title.length >= 3 && title.length <= 80 ? title : fallback;
+}
+
+function seniorityOf(job) {
+  if (/\b(senior|lead|principal|staff|head of)\b/i.test(job)) return "senior";
+  if (/\b(mid[- ]?level|intermediate|[3-5]\+?\s*years)\b/i.test(job)) return "mid";
+  return "entry";
+}
+
+const lowerFirst = (text) => text.charAt(0).toLowerCase() + text.slice(1);
+
+function sampleNextSteps(tier, requirement) {
+  if (tier === 3) return ["Show depth: add measurable results (tests, benchmarks or metrics) that show depth."];
+  if (tier === 2) return [`Close the gap: extend your existing work so it fully shows you can ${lowerFirst(requirement)}.`];
+  return [
+    `Build evidence: ship a small public project where you ${lowerFirst(requirement)}.`,
+    "Document it: a README that explains the approach and how to run it."
+  ];
+}
+
+// Same shape as the backend's AssessmentResult (see CLAUDE.md, "Result contract").
+function buildSampleResult({ profiles, job, resume, projects = null }) {
+  const urls = profiles.split("\n").map((line) => line.trim()).filter(Boolean).map(profileHost).filter(Boolean);
+  const profileFor = new Map();
+  for (const url of urls) {
+    const platform = MOCK.platforms.find((item) => onHost(url.hostname, item.host));
+    if (platform && !profileFor.has(platform.name)) profileFor.set(platform.name, url);
+  }
+  const warnings = MOCK.retired_platforms.filter((platform) => urls.some((url) => platform.hosts.some((host) => onHost(url.hostname, host)))).map((platform) => platform.message);
+  if (resume) warnings.push(`Sample mode doesn't read resumes, so ${resume.name} wasn't used as evidence.`);
+
+  const template = pickAssessment(job, [...profileFor.keys()]);
+  const skills = template.skills.map((skill) => {
+    const evidence = skill.evidence.flatMap((item) => {
+      const profile = profileFor.get(item.source);
+      if (!profile) return [];
+      // Only the projects you chose to evaluate count (labels start with the repo or notebook name).
+      if (projects && MOCK.linked_projects[item.source] && !projects.includes(`${item.source}:${item.label.split(/[/ ]/)[0]}`)) return [];
+      const handle = profile.pathname.split("/").filter(Boolean).at(-1);
+      const url = handle && SAMPLE_HANDLE.test(item.url) ? item.url.replace(SAMPLE_HANDLE, `/${handle}`) : profile.href;
+      return [{ ...item, url, kind: item.kind || EVIDENCE_SOURCE_KINDS[item.source] || "profile" }];
+    });
+    const missing = skill.evidence.length - evidence.length;
+    const tier = Math.max(1, skill.tier - missing);
+    const coverage = !missing ? skill.coverage : evidence.length ? `${evidence.length} of ${skill.evidence.length} sources found in your profiles` : "No matching evidence";
+    return { ...skill, tier, coverage, evidence, next_steps: skill.next_steps || sampleNextSteps(tier, skill.requirement) };
+  });
+  return {
+    warnings,
+    result: {
+      ...template,
+      title: roleTitle(job, template.title),
+      seniority: seniorityOf(job),
+      skills,
+      jobs: template.jobs.map((item) => ({ ...item, url: "", via: "Sample listing" }))
+    }
+  };
+}
+
+function renderProgress(current) {
+  const done = Math.min(current, ANALYSIS_STAGES.length);
+  $("loadingText").textContent = ANALYSIS_STAGES[current]?.[1] || "Finishing up…";
+  $("loadingCount").textContent = `${done}/${ANALYSIS_STAGES.length}`;
+  $("loadingBar").style.width = `${Math.max(4, (done / ANALYSIS_STAGES.length) * 100)}%`;
+  $("loadingStages").innerHTML = ANALYSIS_STAGES.map(([key, label], index) => `<li class="${index < current ? "done" : index === current ? "running" : ""}" data-stage="${key}">${escapeHTML(label)}</li>`).join("");
+}
+
+async function runAnalysis(input) {
+  if (analysisRunning) return;
+  analysisRunning = true;
+  showError("analysisError", "");
+  $("analyzeSubmit").disabled = true;
+  $("fillSample").disabled = true;
+  $("newSession").disabled = true;
+  $("resumeRemove").disabled = true;
+  $("results").classList.add("hidden");
+  $("loading").classList.remove("hidden");
+  for (let stage = 0; stage < ANALYSIS_STAGES.length; stage++) {
+    renderProgress(stage);
+    await new Promise((resolve) => setTimeout(resolve, 350 + Math.random() * 300));
+  }
+  const { result, warnings } = buildSampleResult(input);
+  renderAssessment(result, warnings, true);
+  if (session) saveSession(input, result, warnings);
+  $("loading").classList.add("hidden");
+  $("analyzeSubmit").disabled = false;
+  $("fillSample").disabled = false;
+  $("newSession").disabled = false;
+  $("resumeRemove").disabled = false;
+  analysisRunning = false;
+  if (!$("view-analyze").classList.contains("hidden")) $("results").scrollIntoView({ block: "start", behavior: "smooth" });
 }
 
 const TIERS = {
-  3: { key: "met", label: "Strong evidence" },
-  2: { key: "partial", label: "Partial evidence" },
-  1: { key: "missing", label: "Evidence gap" }
+  3: { key: "met", label: "Strong evidence", short: "Strong", color: "var(--ok)" },
+  2: { key: "partial", label: "Partial evidence", short: "Partial", color: "var(--warn)" },
+  1: { key: "missing", label: "Evidence gap", short: "Gaps", color: "var(--bad)" }
 };
 const JOB_TIERS = { 3: "Ready to apply", 2: "Nearly ready", 1: "Stretch role" };
 
@@ -145,38 +330,96 @@ function tierMarkup(tier) {
   return [1, 2, 3].map((level) => `<span class="bar-seg ${level <= tier ? `on tier-${tier}` : ""}"></span>`).join("");
 }
 
-function renderAssessment(recipe, senior) {
-  assessment = recipe;
-  const skills = recipe.skills.map((skill) => ({ ...skill, tier: senior ? Math.max(1, skill.tier - 1) : skill.tier }));
+// "<specific missing piece>: <what to build>" → bold lead-in.
+function nextStepHTML(step) {
+  const match = String(step).match(/^([^:]{3,60}):\s+(.+)$/);
+  return `<li>${match ? `<strong>${escapeHTML(match[1])}:</strong> ${escapeHTML(match[2])}` : escapeHTML(step)}</li>`;
+}
+
+function evidenceHTML(item) {
+  const kind = EVIDENCE_KINDS[item.kind];
+  const tag = kind && kind !== item.source ? `${item.source} · ${kind}` : item.source;
+  const url = safeUrl(item.url);
+  const label = url ? `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(item.label)} ↗</a>` : `<span>${escapeHTML(item.label)}</span>`;
+  const snippet = CODE_KINDS.has(item.kind) ? `<pre class="map-snippet code"><code>${escapeHTML(item.snippet)}</code></pre>` : `<p class="map-snippet">${escapeHTML(item.snippet)}</p>`;
+  return `<li class="map-row"><div class="map-source"><span class="chip">${escapeHTML(tag)}</span>${label}</div>${snippet}<p class="map-note">${escapeHTML(item.note)}</p></li>`;
+}
+
+function renderAssessment(result, warnings = [], sample = false) {
+  assessment = result;
+  const { skills } = result;
   const total = skills.reduce((sum, skill) => sum + skill.tier, 0);
   const overall = total >= skills.length * 2.5 ? 3 : total >= skills.length * 1.5 ? 2 : 1;
   const counts = [3, 2, 1].map((tier) => skills.filter((skill) => skill.tier === tier).length);
+  const level = SENIORITY[result.seniority] || SENIORITY.entry;
+  $("sampleNotice").classList.toggle("hidden", !sample);
+  $("analysisWarningList").innerHTML = warnings.map((warning) => `<li>${escapeHTML(warning)}</li>`).join("");
+  $("analysisWarnings").classList.toggle("hidden", !warnings.length);
   $("tierMarkLabel").textContent = TIERS[overall].label;
-  $("tierMark").className = `tier-mark t${overall}`;
+  $("tierMark").className = `tier-ring t${overall}`;
+  $("tierMark").style.setProperty("--pct", `${(overall / 3) * 100}%`);
   $("tierMark").setAttribute("role", "img");
   $("tierMark").setAttribute("aria-label", `Overall tier: ${TIERS[overall].label}`);
-  $("roleLevel").textContent = senior ? "Senior / specialized role" : "Entry-level role";
-  $("roleTitle").textContent = `${senior ? "Senior " : "Junior "}${recipe.title}`;
-  $("scoreSummary").textContent = `${counts[0]} strong, ${counts[1]} partial and ${counts[2]} gap${counts[2] === 1 ? "" : "s"} across ${skills.length} requirements. ${senior ? "Senior roles expect production depth and ownership." : "Close the gaps to move every requirement up a tier."}`;
+  $("roleLevel").textContent = level.label;
+  $("roleTitle").textContent = result.title;
+  $("scoreSummary").textContent = `${counts[0]} strong, ${counts[1]} partial and ${counts[2]} gap${counts[2] === 1 ? "" : "s"} across ${skills.length} requirements. ${level.note}`;
+  $("tierCounts").innerHTML = [3, 2, 1].map((tier, index) => `<div class="tier-count t${tier}"><strong>${counts[index]}</strong><span>${TIERS[tier].short}</span></div>`).join("");
   $("reqList").innerHTML = skills.map((skill) => {
     const evidence = skill.evidence || [];
+    const steps = skill.next_steps || [];
     const rows = evidence.length
-      ? evidence.map((item) => `<li class="map-row"><div class="map-source"><span class="chip">${escapeHTML(item.source)}</span><a href="${escapeHTML(item.url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(item.label)}</a></div><p class="map-snippet">${escapeHTML(item.snippet)}</p><p class="map-note">${escapeHTML(item.note)}</p></li>`).join("")
+      ? evidence.map(evidenceHTML).join("")
       : `<li class="map-empty"><strong>No evidence in the profile.</strong> Build an artifact that directly answers this requirement.</li>`;
     return `<details class="req">
-      <summary class="req-head"><span class="req-name">${escapeHTML(skill.name)}</span><span class="req-sub">${escapeHTML(skill.coverage)}</span><span class="badge ${TIERS[skill.tier].key}">${TIERS[skill.tier].label}</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+      <summary class="req-head"><span class="req-title"><span class="req-name">${escapeHTML(skill.name)}</span><span class="req-sub">${escapeHTML(skill.coverage)}</span></span><span class="tier-bar inline ${TIERS[skill.tier].key}" role="img" aria-label="Tier ${skill.tier} of 3">${tierMarkup(skill.tier)}</span><span class="badge ${TIERS[skill.tier].key}">${TIERS[skill.tier].label}</span><span class="chevron" aria-hidden="true">⌄</span></summary>
       <div class="req-body">
-        <div class="tier-bar ${TIERS[skill.tier].key}" role="img" aria-label="Tier ${skill.tier} of 3">${tierMarkup(skill.tier)}</div>
         <div class="map-req"><span class="map-label">Role requirement</span><p>${escapeHTML(skill.requirement)}</p></div>
+        ${steps.length ? `<div class="map-steps"><span class="map-label">${skill.tier === 3 ? "To go further" : "What to address"}</span><ul>${steps.map(nextStepHTML).join("")}</ul></div>` : ""}
         <span class="map-label">Evidence from public profile</span>
         <ol class="map-list">${rows}</ol>
       </div>
     </details>`;
   }).join("");
-  $("sub-projects").innerHTML = `<div class="grid">${recipe.projects.map((project, index) => `<article class="item"><p class="eyebrow">Build your own</p><h3 class="item-title">${escapeHTML(project.title)}</h3><p class="muted small">${escapeHTML(project.description)}</p>${chips(project.tags)}<div class="item-foot"><span class="muted">${escapeHTML(project.duration)}</span><button class="btn small" data-project="${index}">View brief</button></div></article>`).join("")}</div>`;
+  $("sub-projects").innerHTML = `<div class="grid">${result.projects.map((project, index) => `<article class="item"><p class="eyebrow">Build your own</p><h3 class="item-title">${escapeHTML(project.title)}</h3><p class="muted small">${escapeHTML(project.description)}</p>${chips(project.tags)}<div class="item-foot"><span class="muted">${escapeHTML(project.duration)}</span><button class="btn small" data-project="${index}">View brief</button></div></article>`).join("")}</div>`;
   renderUpskilling();
-  $("jobList").innerHTML = recipe.jobs.map((job, index) => `<article class="item"><span class="badge ${TIERS[job.tier].key}">${JOB_TIERS[job.tier]}</span><h3 class="item-title">${escapeHTML(job.title)}</h3><p class="item-meta">${escapeHTML(job.company)}</p><p class="item-meta">${escapeHTML(job.location)}</p><div class="item-foot"><span class="small">${escapeHTML(job.salary)}</span><button class="btn small" data-job="${index}">Details</button></div></article>`).join("");
+  $("jobList").innerHTML = result.jobs.length
+    ? result.jobs.map((job, index) => `<article class="item"><span class="badge ${TIERS[job.tier].key}">${JOB_TIERS[job.tier]}</span><h3 class="item-title">${escapeHTML(job.title)}</h3><p class="item-meta">${escapeHTML(job.company)}</p><p class="item-meta">${escapeHTML(job.location)}</p><div class="item-foot"><span class="small">${escapeHTML(job.salary)}</span><button class="btn small" data-job="${index}">Details</button></div></article>`).join("")
+    : '<p class="empty">No live job postings right now. See the notes above.</p>';
   $("results").classList.remove("hidden");
+}
+
+// Cleaned job text (see clean_description in the backend): blank lines separate blocks, bullets start with "• ".
+function formatJobText(text) {
+  const blocks = [];
+  let bullets = [];
+  const lines = String(text || "").split("\n").map((line) => line.trim());
+  const flush = () => {
+    if (bullets.length) blocks.push(`<ul>${bullets.map((item) => `<li>${escapeHTML(item)}</li>`).join("")}</ul>`);
+    bullets = [];
+  };
+  lines.forEach((line, index) => {
+    if (!line) return flush();
+    if (line.startsWith("• ")) return void bullets.push(line.slice(2));
+    flush();
+    const field = line.match(/^([A-Z][\w &/-]{1,24}):\s+(.+)$/);
+    const next = lines.slice(index + 1).find(Boolean);
+    if (field) blocks.push(`<p><strong>${escapeHTML(field[1])}:</strong> ${escapeHTML(field[2])}</p>`);
+    else if (next && line.length <= 48 && !/[.!?,;:]$/.test(line)) blocks.push(`<h5>${escapeHTML(line)}</h5>`);
+    else blocks.push(`<p>${escapeHTML(line)}</p>`);
+  });
+  flush();
+  return `<div class="job-text">${blocks.join("")}</div>`;
+}
+
+function jobDetailHTML(job) {
+  const meta = [job.location, job.schedule, job.remote ? "Remote-friendly" : "", job.posted].filter(Boolean);
+  const url = safeUrl(job.url);
+  const highlights = (job.highlights || []).map((block) => `<p class="section-label">${escapeHTML(block.title)}</p><ul class="job-highlights">${block.items.map((item) => `<li>${escapeHTML(item)}</li>`).join("")}</ul>`).join("");
+  return `<p><span class="badge ${TIERS[job.tier].key}">${JOB_TIERS[job.tier]}</span></p>
+    <p class="mt-sm"><strong>${escapeHTML(job.company)}</strong> <span class="muted small">· ${meta.map(escapeHTML).join(" · ")}</span></p>
+    ${chips([job.salary, job.via ? `via ${job.via}` : ""].filter(Boolean))}
+    ${formatJobText(job.description)}${highlights}
+    ${url ? `<p class="detail-link"><a class="btn primary" href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">View full posting ↗</a></p>` : ""}`;
 }
 
 function publicEvents() {
@@ -415,7 +658,7 @@ function renderExploreEvidence(rows, nicheIndex) {
       <ul class="explore-evidence-bars">${supplyRows.map(({ name, color, now, added }) => `<li><span class="name"><i style="background:${exploreHex(color)}"></i>${escapeHTML(name)}</span><span class="bar"><span style="width:${now / maxSupply * 100}%;background:${exploreHex(color)}"></span></span><span class="value">${now.toLocaleString()}${added === null ? "" : ` <em>${added >= 0 ? "+" : "−"}${Math.abs(added)}</em>`}</span></li>`).join("")}</ul>
       <p class="muted small">Numbers in italics are the change since ${previous ? explorePeriods[explorePeriod - 1] : "the previous quarter"}.</p>
       <p class="section-label">Events building skills here</p>
-      ${shownEvents.length ? `${localEvents.length ? "" : `<p class="muted small">No events listed in ${escapeHTML(state)} yet — online events open to everyone:</p>`}<ul>${shownEvents.map(eventRow).join("")}</ul>${localEvents.length > shownEvents.length ? `<p class="muted small">+${localEvents.length - shownEvents.length} more in the community directory below.</p>` : ""}` : `<p class="muted small">No upcoming events listed${state === "all" ? "" : ` in ${escapeHTML(state)}`} for this niche.</p>`}
+      ${shownEvents.length ? `${localEvents.length ? "" : `<p class="muted small">No events listed in ${escapeHTML(state)} yet — online events open to everyone:</p>`}<ul>${shownEvents.map(eventRow).join("")}</ul>${localEvents.length > shownEvents.length ? `<p class="muted small">+${localEvents.length - shownEvents.length} more in the <a href="#community">Community directory</a>.</p>` : ""}` : `<p class="muted small">No upcoming events listed${state === "all" ? "" : ` in ${escapeHTML(state)}`} for this niche.</p>`}
       <p class="section-label">Institutions supplying talent</p>
       ${linked.length ? `<ul>${linked.map((item) => `<li><div><strong>${escapeHTML(item.name)}</strong><span>${escapeHTML(item.type)} · ${escapeHTML(item.state)}</span><span>${item.niches.map(escapeHTML).join(", ")}</span></div><span class="explore-evidence-count"><strong>${item.profiles.toLocaleString()}</strong><span>profiles</span></span></li>`).join("")}</ul><p class="muted small">Profile counts per institution are illustrative.</p>` : `<p class="muted small">No listed institutions in ${escapeHTML(state)} teach this niche — local profiles are self-taught or trained elsewhere.</p>`}
     </section>`;
@@ -500,42 +743,833 @@ function renderDirectory() {
 }
 
 
-function login(name, email) {
+// ---- Accounts, linked platforms and analysis sessions -----------------------------------------------------------
+// Flow: fill in Analyze → log in → link every platform you pasted (on your profile page) → add target jobs and read
+// their requirements → pick from your projects, ranked by how well they fit those jobs → run. Each run is saved as a session in the left dock so you can come back to it.
+
+const PROTECTED_ROUTES = new Set(["contribute", "rewards", "profile"]);
+const DEMO_EMAIL = "aisyah@example.com";
+const HANDLE_PREFIXES = new Set(["u", "user", "users", "profile", "team", "code", "spaces", "datasets", "models"]);
+let authNext = null;            // route to return to after logging in
+let activeSessionId = null;     // the session open in Analyze
+let linkReturn = null;          // { platform, handle, opened } when Analyze sent you to link an account
+let linkTarget = null;          // platform being linked in the link dialog
+let exampleMode = false;        // "Try an example" data skips the ownership check
+let pickedProjects = new Set(); // "GitHub:ml-starter"
+let jobAnalysis = null;         // requirements read from the target jobs: { text, jobs, requirements }
+let pickerSeededFor = null;     // job text the best-matching projects were last ticked for
+let sessionSeq = 1;
+
+const initials = (name) => String(name).split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0].toUpperCase()).join("") || "?";
+const platformLogo = (platform) => (platform.icon
+  ? `<img class="platform-logo" src="assets/platforms/${escapeHTML(platform.icon)}" alt="" loading="lazy">`
+  : `<span class="platform-logo badge" aria-hidden="true">${escapeHTML(platform.name.slice(0, 2))}</span>`);
+const platformNamed = (name) => MOCK.platforms.find((platform) => platform.name === name);
+const isOAuth = (name) => MOCK.oauth_platforms.includes(name);
+const tierCounts = (result) => [3, 2, 1].map((tier) => result.skills.filter((skill) => skill.tier === tier).length);
+function overallTier(result) {
+  const total = result.skills.reduce((sum, skill) => sum + skill.tier, 0);
+  return total >= result.skills.length * 2.5 ? 3 : total >= result.skills.length * 1.5 ? 2 : 1;
+}
+function timeAgo(iso) {
+  const minutes = Math.round((Date.now() - new Date(iso)) / 60000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 1440) return `${Math.round(minutes / 60)} h ago`;
+  const days = Math.round(minutes / 1440);
+  return days === 1 ? "yesterday" : `${days} days ago`;
+}
+const dateTime = (iso) => new Date(iso).toLocaleString("en-MY", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+function profileHandle(url, platform) {
+  if (platform.name === "itch.io") {
+    const sub = url.hostname.split(".")[0].toLowerCase();
+    return sub === "itch" || sub === "www" ? "" : sub;
+  }
+  const parts = url.pathname.split("/").filter(Boolean);
+  while (parts.length > 1 && HANDLE_PREFIXES.has(parts[0].toLowerCase())) parts.shift();
+  return (parts[0] || "").replace(/^@/, "").toLowerCase();
+}
+
+// What each pasted line needs before it can be analyzed.
+function checkProfileLine(line) {
+  const retired = retiredProfile(line);
+  if (retired) return { line, state: "retired", retired };
+  const platform = recognizeProfile(line);
+  if (!platform) return { line, state: "unknown" };
+  const handle = profileHandle(profileHost(line), platform);
+  if (!session) return { line, state: "found", platform, handle };
+  const linked = session.linked[platform.name];
+  if (exampleMode) return { line, state: "ok", platform, handle, linked, example: true };
+  if (!linked) return { line, state: "unlinked", platform, handle };
+  if (handle && handle !== linked.handle.toLowerCase()) return { line, state: "mismatch", platform, handle, linked };
+  return { line, state: "ok", platform, handle, linked };
+}
+
+function linkStatusRow(check) {
+  if (check.state === "unknown") return `<li class="ls bad"><span class="ls-main"><strong>Not a supported profile</strong><span class="muted small">${escapeHTML(check.line)}</span></span></li>`;
+  if (check.state === "retired") return `<li class="ls warn"><span class="ls-main"><strong>${escapeHTML(check.retired.name)}</strong><span class="muted small">Can't be read. We'll skip it.</span></span></li>`;
+  const { platform, handle } = check;
+  const who = `<strong>${escapeHTML(platform.name)}</strong><span class="muted small">${handle ? `@${escapeHTML(handle)}` : escapeHTML(check.line)}</span>`;
+  const link = (label) => `<button type="button" class="btn small" data-link-platform="${escapeHTML(platform.name)}" data-link-handle="${escapeHTML(handle)}">${label}</button>`;
+  if (check.state === "found") return `<li class="ls">${platformLogo(platform)}<span class="ls-main">${who}</span><span class="ls-state muted small">Log in, then link</span></li>`;
+  if (check.state === "unlinked") return `<li class="ls bad">${platformLogo(platform)}<span class="ls-main">${who}</span><span class="ls-state">Not linked</span>${link(`Link ${escapeHTML(platform.name)}`)}</li>`;
+  if (check.state === "mismatch") return `<li class="ls bad">${platformLogo(platform)}<span class="ls-main">${who}<span class="small">Your linked ${escapeHTML(platform.name)} is @${escapeHTML(check.linked.handle)}. You can only analyze your own profile.</span></span>${link("Change link")}</li>`;
+  return `<li class="ls ok">${platformLogo(platform)}<span class="ls-main">${who}</span><span class="ls-state">${check.example ? "Example data" : "✓ Linked"}</span></li>`;
+}
+
+// ---- Target jobs → requirements → projects ranked by suitability ----
+const MAX_JOBS = 5;
+const STOPWORDS = new Set("a an and are as at be but by can for from has have in into is it its of on or our the this to use using we will with you your able about across all also any build building candidate experience good knowledge skills strong team understanding work working job role junior senior intern internship requirements required preferred responsibilities plus years year".split(" "));
+
+function termsOf(text) {
+  return new Set(String(text).toLowerCase().split(/[^a-z0-9+#.]+/).map((word) => word.replace(/^\.+|\.+$/g, ""))
+    .filter((word) => word.length > 1 && !STOPWORDS.has(word))
+    .map((word) => (word.length > 4 && word.endsWith("s") && !word.endsWith("ss") ? word.slice(0, -1) : word)));
+}
+
+// One job per blank-line-separated block; a block of bare links is one job per link.
+function splitJobs(text) {
+  return text.split(/\n\s*\n/).map((block) => block.trim()).filter(Boolean).flatMap((block) => {
+    const lines = block.split("\n").map((line) => line.trim()).filter(Boolean);
+    return lines.every((line) => /^https?:\/\/\S+$/i.test(line)) ? lines : [block];
+  }).slice(0, MAX_JOBS);
+}
+
+function jobLabel(job, fallback) {
+  if (/^https?:\/\//i.test(job)) {
+    const url = profileHost(job);
+    return url ? `${fallback} · ${url.hostname.replace(/^www\./, "")}` : fallback;
+  }
+  return roleTitle(job, fallback);
+}
+
+// Sample mode: requirements come from the demo assessment that best fits each job. The backend's "understand" stage
+// (JobUnderstanding) does this with the LLM.
+function readJobRequirements(text) {
+  const platforms = profileLines().map(recognizeProfile).filter(Boolean).map((platform) => platform.name);
+  const jobs = splitJobs(text).map((job) => {
+    const template = pickAssessment(job, platforms);
+    return { title: jobLabel(job, template.title), template, terms: termsOf(job) };
+  });
+  const byName = new Map();
+  jobs.forEach((job, index) => {
+    for (const skill of job.template.skills) {
+      const entry = byName.get(skill.name) || { name: skill.name, requirement: skill.requirement, jobs: new Set(), evidence: [], terms: termsOf(`${skill.name} ${skill.requirement}`) };
+      entry.jobs.add(index);
+      entry.evidence.push(...skill.evidence);
+      byName.set(skill.name, entry);
+    }
+  });
+  const requirements = [...byName.values()].sort((a, b) => b.jobs.size - a.jobs.size);
+  return { text, jobs, requirements };
+}
+
+// How well one of your projects fits the jobs: each requirement it shows counts, weighted by how many jobs ask for it.
+// A project already cited as evidence for a requirement is a full match; sharing the requirement's terms is half.
+function scoreProject(platformName, item) {
+  const projectTerms = termsOf(`${item.name.replace(/[-_]/g, " ")} ${item.description} ${item.language}`);
+  const total = jobAnalysis.requirements.reduce((sum, req) => sum + req.jobs.size, 0) || 1;
+  const covers = [];
+  const related = [];
+  let points = 0;
+  for (const req of jobAnalysis.requirements) {
+    const cited = req.evidence.some((evidence) => evidence.source === platformName && evidence.label.split(/[/ ]/)[0] === item.name);
+    const shared = [...req.terms].some((term) => projectTerms.has(term));
+    const weight = cited ? 1 : shared ? 0.5 : 0;
+    if (!weight) continue;
+    points += weight * req.jobs.size;
+    (cited ? covers : related).push(req.name);
+  }
+  const jobTerms = new Set(jobAnalysis.jobs.flatMap((job) => [...job.terms]));
+  const mentions = [...projectTerms].filter((term) => jobTerms.has(term)).length;
+  const score = Math.min(100, Math.round((points / total) * 100) + Math.min(mentions, 3) * 3);
+  return { score, covers, related };
+}
+
+function suitability(score) {
+  if (score >= 35) return { key: "strong", label: "Strong match" };
+  if (score >= 15) return { key: "some", label: "Some match" };
+  if (score > 0) return { key: "weak", label: "Weak match" };
+  return { key: "none", label: "No match" };
+}
+
+function jobsStale() {
+  return !jobAnalysis || jobAnalysis.text !== $("job").value.trim();
+}
+
+function renderJobRequirements() {
+  const stale = jobsStale();
+  const hasJobs = Boolean($("job").value.trim());
+  $("readJobs").textContent = jobAnalysis && stale ? "Read requirements again" : "Read requirements";
+  $("readJobs").disabled = !hasJobs;
+  $("readJobsNote").textContent = jobAnalysis && stale && hasJobs ? "Your jobs changed since you last read them." : "";
+  $("jobReqs").classList.toggle("hidden", stale);
+  if (stale) return;
+  const { jobs, requirements } = jobAnalysis;
+  $("jobReqsWho").textContent = jobs.length === 1 ? "this job asks" : `these ${jobs.length} jobs ask`;
+  $("jobReqsJobs").innerHTML = jobs.length > 1 ? chips(jobs.map((job) => job.title)) : `<p class="muted small">${escapeHTML(jobs[0].title)}</p>`;
+  $("jobReqsList").innerHTML = requirements.map((req) => `<li><strong>${escapeHTML(req.name)}</strong><span class="muted small">${escapeHTML(req.requirement)}${jobs.length > 1 ? ` · in ${req.jobs.size} of ${jobs.length} jobs` : ""}</span></li>`).join("");
+}
+
+function renderPicker(checks) {
+  const groups = [...new Map(checks.filter((check) => check.state === "ok" && MOCK.linked_projects[check.platform.name]).map((check) => [check.platform.name, check])).values()];
+  const ready = !jobsStale();
+  $("projectPicker").classList.toggle("hidden", !groups.length || !ready);
+  const hint = !ready ? "" : !groups.length ? "Link the accounts you pasted and your projects will be ranked here." : "";
+  $("pickerHint").textContent = hint;
+  $("pickerHint").classList.toggle("hidden", !hint || !profileLines().length);
+  if (!groups.length || !ready) return;
+  const ranked = groups.flatMap((check) => MOCK.linked_projects[check.platform.name].map((item) => ({ check, item, key: `${check.platform.name}:${item.name}`, ...scoreProject(check.platform.name, item) })))
+    .sort((a, b) => b.score - a.score || Number(b.item.pinned) - Number(a.item.pinned) || b.item.stars - a.item.stars);
+  // Tick the projects that fit for you, once per set of jobs; your own ticks are kept after that.
+  if (pickerSeededFor !== jobAnalysis.text) {
+    pickerSeededFor = jobAnalysis.text;
+    const matching = ranked.filter((entry) => entry.score >= 15);
+    pickedProjects = new Set((matching.length ? matching : ranked.filter((entry) => entry.item.pinned)).map((entry) => entry.key));
+  }
+  let picked = 0;
+  $("pickerGroups").innerHTML = ranked.map(({ check, item, key, score, covers, related }) => {
+    if (pickedProjects.has(key)) picked++;
+    const fit = suitability(score);
+    const handle = check.linked?.handle || check.handle;
+    return `<li><label class="pick fit-${fit.key}"><input type="checkbox" data-pick="${escapeHTML(key)}" ${pickedProjects.has(key) ? "checked" : ""} />${platformLogo(check.platform)}<span class="pick-main"><strong>${escapeHTML(item.name)}</strong><span class="fit-badge">${fit.label}</span>${item.pinned ? '<span class="pin">Pinned</span>' : ""}<span class="muted small">${escapeHTML(item.description)}</span>${covers.length ? `<span class="pick-covers small">Shows: ${covers.map(escapeHTML).join(", ")}</span>` : ""}${related.length ? `<span class="pick-covers muted small">Related: ${related.map(escapeHTML).join(", ")}</span>` : ""}</span><span class="pick-meta muted small"><span class="fit-score">${score}%</span>${escapeHTML(check.platform.name)}${handle ? ` @${escapeHTML(handle)}` : ""} · ${escapeHTML(item.language)}${item.stars ? ` · ★ ${item.stars}` : ""}</span></label></li>`;
+  }).join("");
+  $("pickerCount").textContent = `${picked} of ${ranked.length} selected`;
+}
+
+function readJobs() {
+  const text = $("job").value.trim();
+  if (!text) return false;
+  jobAnalysis = readJobRequirements(text);
+  renderAnalyzeForm();
+  return true;
+}
+
+function pickerKeys() {
+  return $("projectPicker").classList.contains("hidden") ? null : [...pickedProjects].filter((key) => $("pickerGroups").querySelector(`[data-pick="${CSS.escape(key)}"]`));
+}
+
+function renderAnalyzeForm() {
+  const lines = profileLines();
+  const checks = lines.map(checkProfileLine);
+  $("detected").innerHTML = checks.map(linkStatusRow).join("");
+  const retired = [...new Map(checks.filter((check) => check.retired).map((check) => [check.retired.name, check.retired])).values()];
+  $("profileRetired").innerHTML = retired.map((platform) => escapeHTML(platform.message)).join("<br>");
+  $("profileRetired").classList.toggle("hidden", !retired.length);
+  renderJobRequirements();
+  renderPicker(checks);
+  const linkedOk = lines.length > 0 && checks.every((check) => ["ok", "retired"].includes(check.state));
+  const jobsRead = !jobsStale();
+  const keys = pickerKeys();
+  $("stepLink").className = linkedOk ? "done" : lines.length ? "current" : "";
+  $("stepJob").className = jobsRead ? "done" : linkedOk || $("job").value.trim() ? "current" : "";
+  $("stepPick").className = linkedOk && jobsRead && (!keys || keys.length) ? "done" : linkedOk && jobsRead ? "current" : "";
+  renderDockLinks(checks);
+}
+
+function renderDockLinks(checks = profileLines().map(checkProfileLine)) {
+  const pasted = new Set(checks.filter((check) => check.platform).map((check) => check.platform.name));
+  $("linksLabelText").textContent = session ? "Linked accounts" : "Supported platforms";
+  $("manageLinks").classList.toggle("hidden", !session);
+  const platforms = session ? [...MOCK.platforms].sort((a, b) => Boolean(session.linked[b.name]) - Boolean(session.linked[a.name])) : MOCK.platforms;
+  $("dockLinks").innerHTML = platforms.map((platform) => {
+    const linked = session?.linked[platform.name];
+    const state = linked ? "on" : pasted.has(platform.name) ? (session ? "need" : "on") : "";
+    const note = linked ? `@${escapeHTML(linked.handle)}` : session && pasted.has(platform.name) ? "Needs linking" : "";
+    return `<li class="${state}">${platformLogo(platform)}<span class="dock-link-name">${escapeHTML(platform.name)}${note ? `<span class="muted">${note}</span>` : ""}</span><span class="dot" aria-hidden="true"></span></li>`;
+  }).join("");
+}
+
+function renderSessionList() {
+  if (!session) {
+    $("sessionCount").textContent = "";
+    $("sessionList").innerHTML = '<li class="dock-empty">Log in and every analysis you run is saved here, with the projects and job you chose.</li>';
+    return;
+  }
+  const items = [...session.analyses].sort((a, b) => b.updated.localeCompare(a.updated));
+  $("sessionCount").textContent = items.length ? `· ${items.length}` : "";
+  if (!items.length) {
+    $("sessionList").innerHTML = '<li class="dock-empty">No sessions yet. Run an analysis and it\'s saved here.</li>';
+    return;
+  }
+  const bucket = (iso) => {
+    const days = (Date.now() - new Date(iso)) / 86400000;
+    return days < 1 ? "Today" : days < 7 ? "Previous 7 days" : "Older";
+  };
+  let last = "";
+  $("sessionList").innerHTML = items.map((item) => {
+    const group = bucket(item.updated);
+    const heading = group !== last ? `<li class="session-group">${group}</li>` : "";
+    last = group;
+    const [strong, partial, gaps] = tierCounts(item.result);
+    return `${heading}<li><button type="button" class="session-item${item.id === activeSessionId ? " active" : ""}" data-session="${item.id}" ${item.id === activeSessionId ? 'aria-current="true"' : ""}>
+      <span class="session-dot t${overallTier(item.result)}" aria-hidden="true"></span>
+      <span class="session-text"><strong>${escapeHTML(item.name)}</strong><span class="muted small">${timeAgo(item.updated)} · ${item.projects?.length ?? 0} project${item.projects?.length === 1 ? "" : "s"}</span>
+      <span class="session-tiers small" aria-label="${strong} strong, ${partial} partial, ${gaps} gaps"><span class="t3">${strong}</span><span class="t2">${partial}</span><span class="t1">${gaps}</span></span></span>
+    </button></li>`;
+  }).join("");
+}
+
+function renderDock() {
+  $("dockAvatar").textContent = session ? initials(session.name) : "?";
+  $("dockName").textContent = session ? session.name : "Log in";
+  $("dockEmail").textContent = session ? session.email : "to save your sessions";
+  $("dockProfile").setAttribute("aria-label", session ? `Open your profile, ${session.name}` : "Log in");
+  renderSessionList();
+  renderDockLinks();
+}
+
+function renderSessionHead() {
+  const item = session?.analyses.find((entry) => entry.id === activeSessionId);
+  $("sessionHead").classList.toggle("hidden", !item);
+  if (!item) return;
+  if (document.activeElement !== $("sessionName")) $("sessionName").value = item.name;
+  const projects = item.projects?.length ?? 0;
+  $("sessionMeta").textContent = [`Saved ${dateTime(item.updated)}`, `${projects} project${projects === 1 ? "" : "s"} evaluated`, item.resumeName ? `Resume: ${item.resumeName}` : "", item.example ? "Example data" : ""].filter(Boolean).join(" · ");
+}
+
+function renderAnalyze() {
+  $("anGate").classList.toggle("hidden", Boolean(session));
+  renderDock();
+  renderSessionHead();
+  renderAnalyzeForm();
+}
+
+function clearAnalyzeForm() {
+  $("analyzeForm").reset();
+  setResume(null);
+  pickedProjects = new Set();
+  jobAnalysis = null;
+  pickerSeededFor = null;
+  exampleMode = false;
+  showError("analysisError", "");
+  $("results").classList.add("hidden");
+}
+
+function newSession() {
+  activeSessionId = null;
+  clearAnalyzeForm();
+  renderAnalyze();
+}
+
+function loadSession(id) {
+  const item = session?.analyses.find((entry) => entry.id === id);
+  if (!item) return;
+  activeSessionId = id;
+  clearAnalyzeForm();
+  exampleMode = Boolean(item.example);
+  $("profiles").value = item.profiles;
+  $("job").value = item.job;
+  $("analysisLocation").value = item.location || "all";
+  jobAnalysis = readJobRequirements(item.job.trim());
+  pickedProjects = new Set(item.projects || []);
+  pickerSeededFor = jobAnalysis.text;
+  renderAnalyze();
+  renderAssessment(item.result, item.warnings, true);
+  $("dockBody").classList.remove("open");
+}
+
+function saveSession(input, result, warnings) {
+  const now = new Date().toISOString();
+  let item = session.analyses.find((entry) => entry.id === activeSessionId);
+  if (!item) {
+    item = { id: `s${sessionSeq++}`, name: result.title, created: now };
+    session.analyses.push(item);
+  }
+  Object.assign(item, { updated: now, profiles: input.profiles, job: input.job, location: input.location, projects: input.projects || [], resumeName: input.resume?.name || "", result, warnings, example: Boolean(input.example) });
+  activeSessionId = item.id;
+  renderDock();
+  renderSessionHead();
+}
+
+function seedDemoAnalyses() {
+  const seeds = [
+    { name: "Frontend Developer Intern", days: 9, location: "Penang", projects: ["GitHub:taskboard"], profiles: "https://github.com/aisyah-dev",
+      job: "Frontend Developer Intern — Penang\nRequirements: React, TypeScript, accessible UI, responsive CSS and component testing." },
+    { name: "Junior Backend Engineer", days: 3, location: "Kuala Lumpur", projects: ["GitHub:booking-api", "GitHub:taskboard"], profiles: "https://github.com/aisyah-dev",
+      job: "Junior Backend Engineer — Kuala Lumpur\nRequirements: Node.js REST APIs, PostgreSQL, authentication, Docker and automated tests." }
+  ];
+  return seeds.map((seed) => {
+    const { result, warnings } = buildSampleResult({ ...seed, resume: null });
+    const at = new Date(Date.now() - seed.days * 86400000).toISOString();
+    return { id: `s${sessionSeq++}`, name: seed.name, created: at, updated: at, profiles: seed.profiles, job: seed.job, location: seed.location, projects: seed.projects, resumeName: "", result, warnings, example: true };
+  });
+}
+
+function newAccount(name, email) {
+  const account = { name, email, points: 100, contributions: structuredClone(MOCK.contributions), redeemed: [], shares: new Set(), linked: {}, analyses: [], joined: today() };
+  if (email.toLowerCase() === DEMO_EMAIL) {
+    // The demo account comes with linked accounts and two earlier sessions, so the whole flow can be tried at once.
+    const at = today();
+    account.linked = { GitHub: { handle: "aisyah-dev", at }, Kaggle: { handle: "aisyahr", at }, "Hugging Face": { handle: "aisyah-dev", at } };
+    account.analyses = seedDemoAnalyses();
+  }
+  return account;
+}
+
+// ---- Login page ----
+const LOGIN_COPY = {
+  analyze: ["Analyze your fit", "Log in to run your analysis", "We kept everything you typed. Next, link the accounts you pasted so we only analyze profiles that are yours."],
+  contribute: ["Help the community find its next event", "Contributor login", "Share public tech events in Malaysia. We’ll review each listing before it appears in Explore."],
+  rewards: ["Rewards shop", "Log in to see your rewards", "Spend the points you earn from verified event contributions on tech event tickets."],
+  profile: ["Welcome to DeveloperTangan", "Log in", "One account for analyzing your fit, saving your sessions and contributing events."]
+};
+
+function renderLogin() {
+  const [eyebrow, title, intro] = LOGIN_COPY[authNext] || LOGIN_COPY.profile;
+  $("authEyebrow").textContent = eyebrow;
+  $("authTitle").textContent = signup ? "Create your account" : title;
+  $("authIntro").textContent = intro;
+  $("authGuide").classList.toggle("hidden", authNext !== "contribute");
+}
+
+// ---- Profile page and linking ----
+function renderProfile() {
+  if (!session) return;
+  $("profileAvatar").textContent = initials(session.name);
+  $("profileName").textContent = session.name;
+  $("profileEmail").textContent = session.email;
+  const linkedCount = Object.keys(session.linked).length;
+  const verified = session.contributions.filter((item) => item.status === "verified").length;
+  $("profileStats").innerHTML = [
+    ["Linked accounts", `${linkedCount}<span class="muted"> / ${MOCK.platforms.length}</span>`, ""],
+    ["Saved analyses", String(session.analyses.length), "#analyze"],
+    ["Contributor points", String(session.points), "#contribute"],
+    ["Verified events", String(verified), "#contribute"]
+  ].map(([label, value, href]) => `<${href ? `a href="${href}"` : "div"} class="card profile-stat"><strong>${value}</strong><span class="muted small">${label}</span></${href ? "a" : "div"}>`).join("");
+  $("linkedList").innerHTML = [...MOCK.platforms].sort((a, b) => Boolean(session.linked[b.name]) - Boolean(session.linked[a.name])).map((platform) => {
+    const linked = session.linked[platform.name];
+    const method = isOAuth(platform.name) ? "Sign in with " + platform.name : "Profile code";
+    const wanted = linkReturn?.platform === platform.name && !linked;
+    return `<li class="linked-row${linked ? " on" : ""}${wanted ? " wanted" : ""}">${platformLogo(platform)}
+      <span class="linked-main"><strong>${escapeHTML(platform.name)}</strong><span class="muted small">${linked ? `@${escapeHTML(linked.handle)} · linked ${escapeHTML(dateLabel(linked.at))}` : method}</span></span>
+      ${linked ? `<span class="chip ok">✓ Linked</span><button type="button" class="btn small ghost" data-unlink="${escapeHTML(platform.name)}">Unlink</button>` : `<button type="button" class="btn small${wanted ? " primary" : ""}" data-link-platform="${escapeHTML(platform.name)}">Link</button>`}
+    </li>`;
+  }).join("");
+  const items = [...session.analyses].sort((a, b) => b.updated.localeCompare(a.updated));
+  $("profileSessions").innerHTML = items.length
+    ? items.map((item) => `<li><button type="button" class="session-item" data-session="${item.id}"><span class="session-dot t${overallTier(item.result)}" aria-hidden="true"></span><span class="session-text"><strong>${escapeHTML(item.name)}</strong><span class="muted small">${timeAgo(item.updated)} · ${escapeHTML(TIERS[overallTier(item.result)].label)}</span></span></button></li>`).join("")
+    : '<li class="dock-empty">No analyses yet. <a href="#analyze">Run your first one →</a></li>';
+
+  $("profileReturn").classList.toggle("hidden", !linkReturn);
+  if (linkReturn) {
+    const done = Boolean(session.linked[linkReturn.platform]);
+    $("profileReturnTitle").textContent = done ? `${linkReturn.platform} is linked` : `Link ${linkReturn.platform} to continue your analysis`;
+    $("profileReturnText").textContent = done ? "Your analysis is waiting with everything you typed." : `You pasted a ${linkReturn.platform} profile${linkReturn.handle ? ` (@${linkReturn.handle})` : ""}. Link the account below to prove it's yours.`;
+    $("profileReturn").classList.toggle("done", done);
+    if (!done && !linkReturn.opened) {
+      linkReturn.opened = true;
+      openLink(linkReturn.platform, linkReturn.handle);
+    }
+  }
+}
+
+function startLink(platformName, handle) {
+  if (!session) {
+    authNext = "analyze";
+    location.hash = "login";
+    return;
+  }
+  if (location.hash === "#profile") return openLink(platformName, handle);
+  linkReturn = { platform: platformName, handle, opened: false };
+  location.hash = "profile";
+}
+
+function openLink(platformName, handle = "") {
+  const platform = platformNamed(platformName);
+  if (!platform) return;
+  linkTarget = platformName;
+  const oauth = isOAuth(platformName);
+  const code = `DT-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+  $("linkTitle").textContent = `Link ${platformName}`;
+  $("linkBody").innerHTML = oauth
+    ? `<div class="link-explain">${platformLogo(platform)}<div><strong>Sign in with ${escapeHTML(platformName)}</strong><p class="muted small">You'll approve read-only access on ${escapeHTML(platformName)}: your public profile and projects. We never see your password and can't post or change anything.</p></div></div>`
+    : `<div class="link-explain">${platformLogo(platform)}<div><strong>Verify with a profile code</strong><p class="muted small">${escapeHTML(platformName)} has no sign-in for other apps. Put this code in your public ${escapeHTML(platformName)} bio, then press Verify. You can remove it afterwards.</p><p class="link-code"><span class="code">${code}</span><button type="button" class="btn small" data-copy="${code}">Copy</button></p></div></div>`;
+  $("linkHandleLabel").textContent = `Your ${platformName} username`;
+  $("linkHandle").value = handle;
+  $("linkHint").textContent = oauth ? "Demo: no real sign-in happens, the username is taken as given." : "Demo: the code isn't really checked.";
+  $("linkSubmit").textContent = oauth ? `Continue to ${platformName}` : "Verify";
+  $("linkSubmit").disabled = false;
+  showError("linkError", "");
+  openModal("linkModal");
+  $("linkHandle").focus();
+}
+
+function unlinkPlatform(platformName) {
+  delete session.linked[platformName];
+  toast(`${platformName} unlinked.`);
+  renderProfile();
+  renderAnalyzeForm();
+}
+
+function renderAccountUI() {
+  $("accountLink").textContent = session ? initials(session.name) : "Log in";
+  $("accountLink").classList.toggle("signed-in", Boolean(session));
+  $("accountLink").href = session ? "#profile" : "#login";
+  $("accountLink").setAttribute("aria-label", session ? `Your profile, ${session.name}` : "Log in");
+  $("accountLink").title = session ? `${session.name} · Profile` : "Log in";
+  $("qualityRewardsLink").classList.toggle("hidden", !session);
+  renderDock();
+  $("anGate").classList.toggle("hidden", Boolean(session));
+}
+
+function logout() {
+  closeModal();
+  session = null;
+  contribFilter = "all";
+  activeSessionId = null;
+  linkReturn = null;
+  clearAnalyzeForm();
+  renderAccountUI();
+  renderAnalyze();
+  if (PROTECTED_ROUTES.has(location.hash.slice(1))) location.hash = "home";
+  toast("Logged out.");
+}
+
+$("linkForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  let handle = $("linkHandle").value.trim().replace(/^@/, "");
+  const platform = platformNamed(linkTarget);
+  const asUrl = /[/.]/.test(handle) && recognizeProfile(handle) ? profileHost(handle) : null;
+  if (asUrl) handle = profileHandle(asUrl, platform);
+  if (!/^[\w.-]{1,39}$/.test(handle)) return showError("linkError", "Enter just your username, e.g. aisyah-dev.");
+  const name = linkTarget;
+  $("linkSubmit").disabled = true;
+  $("linkSubmit").textContent = isOAuth(name) ? `Waiting for ${name}…` : "Checking your profile…";
+  setTimeout(() => {
+    if (!session || linkTarget !== name) return;
+    session.linked[name] = { handle, at: today() };
+    closeModal();
+    toast(`${name} linked as @${handle}.`);
+    renderProfile();
+    renderAnalyzeForm();
+    if (linkReturn?.platform === name) $("profileReturnBtn").focus();
+  }, 900);
+});
+$("dockProfile").addEventListener("click", () => {
+  if (!session) authNext = "analyze";
+  location.hash = session ? "profile" : "login";
+});
+$("newSession").addEventListener("click", () => {
+  newSession();
+  $("profiles").focus();
+});
+$("dockToggle").addEventListener("click", () => {
+  const open = $("dockBody").classList.toggle("open");
+  $("dockToggle").setAttribute("aria-expanded", String(open));
+  $("dockToggle").querySelector("span").textContent = open ? "−" : "+";
+});
+$("sessionName").addEventListener("input", () => {
+  const item = session?.analyses.find((entry) => entry.id === activeSessionId);
+  if (!item) return;
+  item.name = $("sessionName").value.trim() || item.result.title;
+  renderSessionList();
+});
+$("deleteSession").addEventListener("click", () => {
+  const item = session?.analyses.find((entry) => entry.id === activeSessionId);
+  if (!item || !window.confirm(`Delete "${item.name}"? This can't be undone.`)) return;
+  session.analyses = session.analyses.filter((entry) => entry !== item);
+  newSession();
+  toast("Session deleted.");
+});
+$("pickerGroups").addEventListener("change", (event) => {
+  const key = event.target.dataset.pick;
+  if (!key) return;
+  if (event.target.checked) pickedProjects.add(key);
+  else pickedProjects.delete(key);
+  renderAnalyzeForm();
+});
+$("job").addEventListener("input", renderAnalyzeForm);
+$("readJobs").addEventListener("click", () => {
+  if (readJobs()) ($("projectPicker").classList.contains("hidden") ? $("jobReqs") : $("projectPicker")).scrollIntoView({ block: "nearest", behavior: "smooth" });
+});
+$("profileEdit").addEventListener("click", openAccountModal);
+$("profileLogout").addEventListener("click", logout);
+
+function login(name, email, { navigate = true } = {}) {
   const key = email.toLowerCase();
-  if (!demoAccounts.has(key)) demoAccounts.set(key, { name, email, points: 100, contributions: structuredClone(MOCK.contributions), redeemed: [], shares: new Set() });
+  if (!demoAccounts.has(key)) demoAccounts.set(key, newAccount(name, email));
   session = demoAccounts.get(key);
   $("authForm").reset();
+  renderAccountUI();
   renderContributor();
-  toast("Signed in as a contributor.");
+  toast(`Signed in as ${session.name}.`);
+  if (!navigate) return;
+  const next = authNext || "analyze";
+  authNext = null;
+  location.hash = next;
+}
+
+// Levels by verified events, like map-guide programmes: each level needs more verified events than the last.
+const CONTRIBUTOR_LEVELS = [
+  { min: 0, name: "Newcomer" },
+  { min: 1, name: "Event Scout" },
+  { min: 3, name: "Community Reporter" },
+  { min: 6, name: "Community Builder" },
+  { min: 10, name: "Community Champion" }
+];
+const STATUS_LABELS = { submitted: "Waiting for review", reviewing: "Being checked", verified: "Verified", rejected: "Rejected" };
+const CONTRIB_TABS = [["all", "All"], ["pending", "Waiting"], ["verified", "Verified"], ["rejected", "Rejected"]];
+const POINTS_PER_EVENT = 50;
+let contribFilter = "all";
+
+function contributionRow(item) {
+  const pending = ["submitted", "reviewing"].includes(item.status);
+  const points = item.status === "verified" ? `+${POINTS_PER_EVENT}` : pending ? `up to ${POINTS_PER_EVENT}` : "0";
+  const reason = item.status === "rejected" ? `<p class="cx-reason">${escapeHTML(item.note.replace(/\s*No points awarded\.?$/, ""))}</p>` : "";
+  return `<div class="cx-row ${item.status}" role="row">
+    <div class="cx-main" role="cell"><p class="cx-title">${escapeHTML(item.title)}</p><p class="cx-sub">${escapeHTML(item.type || "Event")} · ${escapeHTML(item.niche)} · ${escapeHTML(item.state)}</p>${reason}</div>
+    <div class="cx-date" role="cell">${dateLabel(item.date)}</div>
+    <div class="cx-status" role="cell"><span class="cx-dot" aria-hidden="true"></span>${STATUS_LABELS[item.status]}${pending ? `<button type="button" class="cx-demo" data-review="${escapeHTML(item.id)}" title="Demo only: moves this event to the next review step">Simulate review</button>` : ""}</div>
+    <div class="cx-pts${pending ? " pending" : ""}" role="cell" aria-label="${item.status === "verified" ? `${POINTS_PER_EVENT} points earned` : pending ? `Up to ${POINTS_PER_EVENT} points once verified` : "No points"}">${points}</div>
+  </div>`;
+}
+
+// Three stops on the level track: the level before yours, yours and the next one (shifted at the ends).
+function levelTrackHTML(verified, levelIndex) {
+  const start = Math.max(0, Math.min(levelIndex - 1, CONTRIBUTOR_LEVELS.length - 3));
+  const stops = CONTRIBUTOR_LEVELS.slice(start, start + 3);
+  const position = levelIndex - start;
+  const current = CONTRIBUTOR_LEVELS[levelIndex];
+  const next = CONTRIBUTOR_LEVELS[levelIndex + 1];
+  const toward = next && position < 2 ? (verified - current.min) / (next.min - current.min) : 0;
+  const fill = next ? Math.min(100, (position + toward) * 50) : 100;
+  return `<li class="cx-track-line" aria-hidden="true"><span style="width:${fill}%"></span></li>${stops.map((level, index) => {
+    const state = index < position ? "done" : index === position ? "current" : "";
+    return `<li class="cx-stop ${state}"${state === "current" ? ' aria-current="step"' : ""}><span class="cx-node" aria-hidden="true"></span><span class="cx-stop-name">${escapeHTML(level.name)}</span></li>`;
+  }).join("")}`;
 }
 
 function renderContributor() {
   $("authView").classList.toggle("hidden", Boolean(session));
   $("dashView").classList.toggle("hidden", !session);
   if (!session) return;
-  const verified = session.contributions.filter((item) => item.status === "verified").length;
-  const pending = session.contributions.filter((item) => ["submitted", "reviewing"].includes(item.status)).length;
-  $("dashName").textContent = session.name;
-  $("statPoints").textContent = session.points;
-  $("statVerified").textContent = verified;
-  $("statPending").textContent = pending;
-  $("statBadge").textContent = session.redeemed.some((item) => item.id === "badge") ? "Builder" : verified >= 5 ? "Trusted" : verified >= 2 ? "Rising" : "New";
-  $("contribList").innerHTML = session.contributions.map((item) => {
-    const statuses = ["submitted", "reviewing", "verified"];
-    const index = statuses.indexOf(item.status);
-    const steps = statuses.map((status, stepIndex) => `<span class="step ${item.status === "rejected" ? (stepIndex === 2 ? "fail" : "done") : stepIndex < index || item.status === "verified" ? "done" : stepIndex === index ? "current" : ""}">${item.status === "rejected" && stepIndex === 2 ? "Rejected" : status[0].toUpperCase() + status.slice(1)}</span>`).join("");
-    return `<article class="list-row contribution-row"><div class="left"><p class="item-title">${escapeHTML(item.title)}</p><p class="item-meta">${escapeHTML(item.niche)} · ${escapeHTML(item.state)} · ${dateLabel(item.date)}</p><div class="steps" aria-label="Validation progress">${steps}</div><p class="muted small field-hint">${escapeHTML(item.note)}</p>${item.notes ? `<p class="small field-hint">Your notes: ${escapeHTML(item.notes)}</p>` : ""}</div><div class="contribution-actions"><span class="badge ${item.status}">${item.status[0].toUpperCase() + item.status.slice(1)}</span>${["submitted", "reviewing"].includes(item.status) ? `<button class="btn small" data-review="${escapeHTML(item.id)}">Complete review</button>` : ""}</div></article>`;
-  }).join("");
-  $("rewardList").innerHTML = MOCK.rewards.map((reward) => {
-    const redeemed = session.redeemed.some((item) => item.id === reward.id);
-    return `<div class="list-row"><div class="left"><p class="item-title">${escapeHTML(reward.title)}</p><p class="item-meta">${escapeHTML(reward.partner)}</p><p class="small field-hint">${reward.cost} points</p></div><button class="btn small" data-reward="${reward.id}" ${redeemed || session.points < reward.cost ? "disabled" : ""}>${redeemed ? "Redeemed" : "Redeem"}</button></div>`;
-  }).join("");
-  $("shareRow").innerHTML = ["LinkedIn", "Facebook", "X"].map((platform) => {
-    const shared = session.shares.has(`${today()}:${platform}`);
-    return `<button class="btn small" data-share="${platform}" ${shared ? "disabled" : ""}>${platform} · ${shared ? "Claimed" : "+10"}</button>`;
-  }).join("");
-  const vouchers = session.redeemed.filter((item) => item.type === "voucher");
-  $("voucherList").innerHTML = vouchers.length ? vouchers.map((voucher) => `<div class="list-row"><div class="left"><p class="small">${escapeHTML(voucher.title)}</p><span class="code">${escapeHTML(voucher.code)}</span></div><button class="btn small" data-copy="${escapeHTML(voucher.code)}">Copy</button></div>`).join("") : '<p class="empty">No vouchers yet. Redeem a reward to see it here.</p>';
+  $("qualityRewardsLink").classList.remove("hidden");
+  const groups = {
+    all: session.contributions,
+    pending: session.contributions.filter((item) => ["submitted", "reviewing"].includes(item.status)),
+    verified: session.contributions.filter((item) => item.status === "verified"),
+    rejected: session.contributions.filter((item) => item.status === "rejected")
+  };
+  const verified = groups.verified.length;
+  const levelIndex = CONTRIBUTOR_LEVELS.findLastIndex((level) => verified >= level.min);
+  const level = CONTRIBUTOR_LEVELS[levelIndex];
+  const nextLevel = CONTRIBUTOR_LEVELS[levelIndex + 1];
+  const affordable = MOCK.rewards.filter((reward) => reward.cost <= session.points && !session.redeemed.some((item) => item.id === reward.id)).length;
+  const cheapest = MOCK.rewards.filter((reward) => !session.redeemed.some((item) => item.id === reward.id)).sort((x, y) => x.cost - y.cost)[0];
+
+  $("dashName").textContent = `${session.name}, ${level.name}`;
+  $("statPoints").textContent = session.points.toLocaleString();
+  const toGo = nextLevel ? nextLevel.min - verified : 0;
+  const levelText = nextLevel
+    ? `<strong>${toGo === 1 ? "One more verified event" : `${toGo} more verified events`}</strong> and you’re a ${escapeHTML(nextLevel.name)}.`
+    : "<strong>You’ve reached the top level.</strong> Thank you for keeping the community informed.";
+  const rewardText = affordable
+    ? ` <a href="#rewards">${affordable} ${affordable === 1 ? "ticket is" : "tickets are"} ready to redeem</a>.`
+    : cheapest ? ` ${cheapest.cost - session.points} more points for your first <a href="#rewards">event ticket</a>.` : "";
+  $("dashLevel").innerHTML = levelText + rewardText;
+  $("levelTrack").innerHTML = levelTrackHTML(verified, levelIndex);
+
+  $("contribFilters").innerHTML = CONTRIB_TABS.map(([key, label]) => `<button type="button" role="tab" data-contrib-filter="${key}" aria-selected="${contribFilter === key}">${label}<span>${groups[key].length}</span></button>`).join("");
+  const shown = groups[contribFilter];
+  $("contribList").innerHTML = shown.map(contributionRow).join("") || (session.contributions.length
+    ? `<p class="cx-empty">No ${contribFilter === "pending" ? "events waiting for review" : `${contribFilter} events`}.</p>`
+    : '<div class="cx-empty"><p><strong>You haven’t sent in any events yet.</strong></p><p class="muted small">Add an upcoming tech event to earn your first 50 points.</p><button class="btn primary small" data-open-contribute>Add an event</button></div>');
+}
+
+// Rewards shop: tech event tickets in a featured carousel, a filterable card grid and a filter sidebar, like an online item shop.
+const REWARD_ICONS = {
+  coffee: '<path d="M5 9h11v5a5 5 0 0 1-5 5H10a5 5 0 0 1-5-5z"/><path d="M16 10h1.5a2.5 2.5 0 0 1 0 5H16M8 3.5c-.6.8-.6 1.7 0 2.5M11.5 3.5c-.6.8-.6 1.7 0 2.5"/>',
+  cup: '<path d="M6 8h12l-1.4 12H7.4z"/><path d="M5 8h14M12 8l2-5h3"/><circle cx="10" cy="16.5" r=".9"/><circle cx="13.5" cy="15" r=".9"/><circle cx="12" cy="18" r=".9"/>',
+  bowl: '<path d="M3 11h18a9 9 0 0 1-18 0z"/><path d="M8 7c0-1 1-1.5 1-2.5M12 7c0-1 1-1.5 1-2.5M16 7c0-1 1-1.5 1-2.5"/>',
+  book: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20M9 8h7M9 11.5h5"/>',
+  medal: '<circle cx="12" cy="15" r="6"/><path d="m8 3 2.5 6M16 3l-2.5 6"/><path d="m12 12 .9 1.9 2.1.3-1.5 1.5.4 2.1-1.9-1-1.9 1 .4-2.1-1.5-1.5 2.1-.3z"/>',
+  star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
+  cloud: '<path d="M7 18a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 9.5a4.3 4.3 0 0 1-.5 8.5z"/>',
+  cpu: '<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/>',
+  ticket: '<path d="M3 8a2 2 0 0 0 0 4v0a2 2 0 0 1 0 4v2h18v-2a2 2 0 0 1 0-4 2 2 0 0 0 0-4V6H3z"/><path d="M14 6v12" stroke-dasharray="2 2"/>',
+  gamepad: '<path d="M7 8h10a5 5 0 0 1 4.6 7l-.6 1.6a2.4 2.4 0 0 1-4 .7L15 15H9l-2 2.3a2.4 2.4 0 0 1-4-.7L2.4 15A5 5 0 0 1 7 8z"/><path d="M7.5 10.5v3M6 12h3"/><circle cx="16" cy="11" r=".9"/><circle cx="18" cy="13" r=".9"/>',
+  people: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.5A5 5 0 0 1 21 19.5"/>',
+  sticker: '<path d="M20 12V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h6z"/><path d="M20 12h-5a3 3 0 0 0-3 3v5"/><circle cx="9" cy="9.5" r="1"/><path d="M8 14c1.5 1.3 3.5 1.3 5 0"/>',
+  shirt: '<path d="M8 3h8l5 4-2.5 3.5L16 9v12H8V9l-2.5 1.5L3 7z"/><path d="M9.5 3a2.5 2.5 0 0 0 5 0"/>',
+  code: '<path d="m8 7-5 5 5 5M16 7l5 5-5 5M13.5 4l-3 16"/>',
+  keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6"/>',
+};
+const rewardIcon = (key, cls = "") => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${REWARD_ICONS[key] || REWARD_ICONS.star}</svg>`;
+const COIN_SVG = '<svg class="coin" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m12 6.8 1.6 3.3 3.6.5-2.6 2.5.6 3.6-3.2-1.7-3.2 1.7.6-3.6-2.6-2.5 3.6-.5z"/></svg>';
+const shop = { brands: new Set(), periods: new Set(), states: new Set(), show: new Set(), query: "", sort: "recommended", hero: 0, filtersHidden: null, detail: null };
+
+const isRedeemed = (reward) => session.redeemed.some((item) => item.id === reward.id);
+const eventDate = (reward, options = { day: "numeric", month: "short", year: "numeric" }) => new Date(`${reward.date}T00:00:00`).toLocaleDateString("en-MY", options);
+const periodKey = (reward) => reward.date.slice(0, 7);
+const periodLabel = (key) => new Date(`${key}-01T00:00:00`).toLocaleDateString("en-MY", { month: "short", year: "numeric" });
+const uniqueSorted = (values) => [...new Set(values)].sort();
+
+function shopFilterCount() {
+  return shop.brands.size + shop.periods.size + shop.states.size + shop.show.size;
+}
+
+function filteredRewards() {
+  const query = shop.query.trim().toLowerCase();
+  const shown = MOCK.rewards.filter((reward) => {
+    if (shop.brands.size && !shop.brands.has(reward.organizer)) return false;
+    if (shop.periods.size && !shop.periods.has(periodKey(reward))) return false;
+    if (shop.states.size && !shop.states.has(reward.state)) return false;
+    if (shop.show.has("afford") && (isRedeemed(reward) || reward.cost > session.points)) return false;
+    if (shop.show.has("owned") && !isRedeemed(reward)) return false;
+    return !query || `${reward.title} ${reward.organizer} ${reward.state}`.toLowerCase().includes(query);
+  });
+  // Recommended: tickets you can redeem now first, then those you are closest to, then those you already own; soonest first within each.
+  const rank = (reward) => (isRedeemed(reward) ? 2 : reward.cost <= session.points ? 0 : 1);
+  const sorters = {
+    recommended: (a, b) => rank(a) - rank(b) || a.date.localeCompare(b.date),
+    soonest: (a, b) => a.date.localeCompare(b.date),
+    low: (a, b) => a.cost - b.cost,
+    high: (a, b) => b.cost - a.cost,
+    az: (a, b) => a.title.localeCompare(b.title),
+  };
+  return shown.sort(sorters[shop.sort] || sorters.recommended);
+}
+
+function rewardPrice(reward) {
+  if (isRedeemed(reward)) return '<span class="shop-price owned">Ticket redeemed</span>';
+  const short = reward.cost - session.points;
+  return `<span class="shop-price${short > 0 ? " locked" : ""}">${COIN_SVG}${reward.cost}${short > 0 ? `<small>${short} more needed</small>` : ""}</span>`;
+}
+
+const PIN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>';
+const CAL_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>';
+
+function rewardCard(reward) {
+  const [day, month] = [eventDate(reward, { day: "numeric" }), eventDate(reward, { month: "short" })];
+  return `<button type="button" class="shop-card" style="--h:${reward.hue}" data-reward-open="${escapeHTML(reward.id)}">
+    <span class="shop-art" aria-hidden="true">${rewardIcon(reward.icon, "shop-art-icon")}</span>
+    <span class="shop-date" aria-hidden="true"><strong>${escapeHTML(day)}</strong>${escapeHTML(month)}</span>
+    ${isRedeemed(reward) ? '<span class="shop-tags"><span class="shop-tag owned">✓ Owned</span></span>' : ""}
+    <span class="shop-card-body"><span class="shop-card-type">${escapeHTML(reward.organizer)}</span><strong>${escapeHTML(reward.title)}</strong>
+      <span class="shop-meta">${CAL_SVG}${escapeHTML(eventDate(reward))}</span><span class="shop-meta">${PIN_SVG}${escapeHTML(reward.state)}</span>${rewardPrice(reward)}</span>
+  </button>`;
+}
+
+function renderShopHero() {
+  const featured = MOCK.rewards.filter((reward) => reward.featured);
+  if (!featured.length) return void ($("shopHero").hidden = true);
+  shop.hero = (shop.hero + featured.length) % featured.length;
+  const reward = featured[shop.hero];
+  const multi = featured.length > 1;
+  $("shopHero").style.setProperty("--h", reward.hue);
+  $("shopHero").innerHTML = `
+    <div class="shop-hero-copy" aria-live="polite">
+      <span class="shop-hero-kicker">Featured · ${escapeHTML(reward.organizer)}</span>
+      <h3>${escapeHTML(reward.title)}</h3>
+      <p>${escapeHTML(eventDate(reward, { weekday: "short", day: "numeric", month: "short", year: "numeric" }))} · ${escapeHTML(reward.state)}</p>
+      <button type="button" class="btn shop-hero-cta" data-reward-open="${escapeHTML(reward.id)}">${COIN_SVG}${reward.cost} pts · Get ticket</button>
+    </div>
+    <span class="shop-hero-art" aria-hidden="true">${rewardIcon(reward.icon)}</span>
+    ${multi ? `<button type="button" class="shop-hero-nav prev" data-hero="-1" aria-label="Previous featured event"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+    <button type="button" class="shop-hero-nav next" data-hero="1" aria-label="Next featured event"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+    <span class="shop-hero-dots">${featured.map((item, index) => `<button type="button" data-hero-go="${index}" aria-label="Show ${escapeHTML(item.title)}" ${index === shop.hero ? 'aria-current="true"' : ""}></button>`).join("")}</span>` : ""}`;
+}
+
+function renderShopFilters() {
+  const count = (test) => MOCK.rewards.filter(test).length;
+  $("filterBrands").innerHTML = uniqueSorted(MOCK.rewards.map((reward) => reward.organizer)).map((brand) =>
+    `<label class="shop-check"><input type="checkbox" data-brand="${escapeHTML(brand)}" ${shop.brands.has(brand) ? "checked" : ""} /> <span>${escapeHTML(brand)}</span><span class="shop-check-count">${count((reward) => reward.organizer === brand)}</span></label>`).join("");
+  $("filterPeriods").innerHTML = uniqueSorted(MOCK.rewards.map(periodKey)).map((key) =>
+    `<button type="button" class="shop-chip" data-period="${key}" aria-pressed="${shop.periods.has(key)}">${CAL_SVG}${escapeHTML(periodLabel(key))}</button>`).join("");
+  const states = MOCK.states.filter((state) => MOCK.rewards.some((reward) => reward.state === state));
+  $("filterStates").innerHTML = states.map((state) =>
+    `<button type="button" class="shop-chip" data-state-chip="${escapeHTML(state)}" aria-pressed="${shop.states.has(state)}">${PIN_SVG}${escapeHTML(state)}</button>`).join("");
+  document.querySelectorAll("#shopFilters [data-show]").forEach((input) => { input.checked = shop.show.has(input.dataset.show); });
+}
+
+function renderShopGrid() {
+  const shown = filteredRewards();
+  const active = shopFilterCount();
+  $("rewardCount").textContent = `${shown.length} of ${MOCK.rewards.length} event tickets`;
+  $("clearFilters").hidden = !active && !shop.query;
+  $("toggleFiltersText").textContent = `${shop.filtersHidden ? "Show" : "Hide"} filters${active ? ` (${active})` : ""}`;
+  $("rewardGallery").innerHTML = shown.map(rewardCard).join("") || `<div class="shop-empty"><p><strong>No event tickets match.</strong></p><p class="muted small">Try another state, period or organiser.</p><button type="button" class="btn small" data-clear-shop>Clear all filters</button></div>`;
+}
+
+function renderRewards() {
+  if (!session) {
+    location.hash = "contribute";
+    return;
+  }
+  if (shop.filtersHidden === null) shop.filtersHidden = window.matchMedia("(max-width: 900px)").matches;
+  $("qualityRewardsLink").classList.remove("hidden");
+  $("rewardPoints").textContent = session.points.toLocaleString();
+  $("shopLayout").classList.toggle("filters-hidden", shop.filtersHidden);
+  $("toggleFilters").setAttribute("aria-expanded", String(!shop.filtersHidden));
+  $("rewardSort").value = shop.sort;
+  renderShopHero();
+  renderShopFilters();
+  renderShopGrid();
+}
+
+function showRewardDetail(id) {
+  const reward = MOCK.rewards.find((entry) => entry.id === id);
+  if (!reward) return;
+  shop.detail = reward.id;
+  const owned = session.redeemed.find((item) => item.id === reward.id);
+  const short = reward.cost - session.points;
+  const action = owned
+    ? `<div class="shop-code"><span class="muted small">Ticket code</span><span class="code">${escapeHTML(owned.code)}</span><button type="button" class="btn small" data-copy="${escapeHTML(owned.code)}">Copy</button></div>`
+    : `<button type="button" class="btn primary shop-redeem" data-reward="${escapeHTML(reward.id)}" ${short > 0 ? "disabled" : ""}>${short > 0 ? `${short} more points needed` : `Get ticket for ${reward.cost} points`}</button>`;
+  $("detailTitle").textContent = reward.title;
+  $("detailBody").innerHTML = `
+    <div class="shop-detail-art" style="--h:${reward.hue}" aria-hidden="true">${rewardIcon(reward.icon)}</div>
+    <p class="muted small shop-detail-meta">${escapeHTML(reward.organizer)}</p>
+    <p class="shop-detail-when"><span class="shop-meta">${CAL_SVG}${escapeHTML(eventDate(reward, { weekday: "long", day: "numeric", month: "long", year: "numeric" }))}</span><span class="shop-meta">${PIN_SVG}${escapeHTML(reward.state)}</span></p>
+    <p>${escapeHTML(reward.description || "")}</p>
+    <div class="shop-detail-foot"><span class="shop-price">${COIN_SVG}${reward.cost} points</span><span class="muted small">You have ${session.points}</span></div>
+    ${action}`;
+  if (activeModal !== $("detailModal")) openModal("detailModal");
+}
+
+$("rewardSearch").addEventListener("input", (event) => { shop.query = event.target.value; renderShopGrid(); });
+$("rewardSort").addEventListener("change", (event) => { shop.sort = event.target.value; renderShopGrid(); });
+$("toggleFilters").addEventListener("click", () => {
+  shop.filtersHidden = !shop.filtersHidden;
+  $("shopLayout").classList.toggle("filters-hidden", shop.filtersHidden);
+  $("toggleFilters").setAttribute("aria-expanded", String(!shop.filtersHidden));
+  renderShopGrid();
+});
+const toggleIn = (set, key) => (set.has(key) ? set.delete(key) : set.add(key));
+$("shopFilters").addEventListener("change", (event) => {
+  const { brand, show } = event.target.dataset;
+  if (brand) toggleIn(shop.brands, brand);
+  else if (show) toggleIn(shop.show, show);
+  else return;
+  renderShopGrid();
+});
+$("shopFilters").addEventListener("click", (event) => {
+  const chip = event.target.closest("button");
+  if (!chip) return;
+  if (chip.dataset.period) toggleIn(shop.periods, chip.dataset.period);
+  else if (chip.dataset.stateChip) toggleIn(shop.states, chip.dataset.stateChip);
+  else if (chip.id === "clearFilters") return clearShopFilters();
+  else return;
+  renderShopFilters();
+  renderShopGrid();
+});
+$("shopHero").addEventListener("click", (event) => {
+  const nav = event.target.closest("[data-hero], [data-hero-go]");
+  if (!nav) return;
+  shop.hero = nav.dataset.heroGo !== undefined ? Number(nav.dataset.heroGo) : shop.hero + Number(nav.dataset.hero);
+  renderShopHero();
+  $("shopHero").querySelector(nav.dataset.heroGo !== undefined ? `[data-hero-go="${shop.hero}"]` : `[data-hero="${nav.dataset.hero}"]`)?.focus();
+});
+
+function clearShopFilters() {
+  [shop.brands, shop.periods, shop.states, shop.show].forEach((set) => set.clear());
+  shop.query = "";
+  $("rewardSearch").value = "";
+  renderShopFilters();
+  renderShopGrid();
 }
 
 function reviewContribution(id) {
@@ -544,13 +1578,13 @@ function reviewContribution(id) {
   if (item.status === "submitted") {
     item.status = "reviewing";
     item.note = "Validation started. Complete the review again to finish.";
-    toast("Contribution moved to review. No points awarded yet.");
+    toast("Your event is being checked.");
   } else {
     const duplicate = events.some((event) => (item.link && item.link === event.link) || (item.title.toLowerCase() === event.title.toLowerCase() && item.date === event.date));
     if (duplicate || item.date < today()) {
       item.status = "rejected";
       item.note = duplicate ? "This event is already in the public feed. No points awarded." : "The event date has passed. No points awarded.";
-      toast("Contribution rejected.");
+      toast("Event rejected. See the reason in the list.");
     } else {
       item.status = "verified";
       item.note = "Validation complete. Published to the public feed. +50 points awarded.";
@@ -570,52 +1604,79 @@ populateSelect("cNiche", MOCK.niches.map((niche) => niche.name));
 populateSelect("cType", MOCK.types);
 populateSelect("cState", [...MOCK.states, "Online"]);
 $("cDate").min = today();
-renderPlatforms();
+let savedTheme = "light";
+try { savedTheme = localStorage.getItem("devtangan-theme") || "light"; } catch {}
+setTheme(savedTheme === "dark" ? "dark" : "light", false);
+$("themeToggle").addEventListener("click", () => {
+  setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+});
+renderAccountUI();
 route();
 window.addEventListener("hashchange", route);
 
-$("platformsToggle").addEventListener("click", () => {
-  const open = $("platforms").classList.toggle("open");
-  $("platformsToggle").setAttribute("aria-expanded", open);
-  $("platformsToggle").querySelector("span").textContent = open ? "−" : "+";
-});
 $("profiles").addEventListener("input", () => {
   showError("analysisError", "");
-  renderPlatforms();
+  exampleMode = false;
+  renderAnalyzeForm();
 });
+// Try an example: signs you in to the demo account if needed (linked accounts + two earlier sessions), then runs
+// a new session on the sample profiles and job.
 $("fillSample").addEventListener("click", () => {
+  if (analysisRunning) return;
+  if (!session) login("Aisyah Rahman", DEMO_EMAIL, { navigate: false });
+  newSession();
+  exampleMode = true;
   $("profiles").value = MOCK.sample.profiles;
   $("job").value = MOCK.sample.job;
-  showError("analysisError", "");
-  renderPlatforms();
+  readJobs();
+  runAnalysis({ profiles: MOCK.sample.profiles, job: MOCK.sample.job, resume: null, location: $("analysisLocation").value, projects: pickerKeys(), example: true });
+});
+$("resume").addEventListener("change", () => pickResume($("resume").files[0]));
+$("resumeDrop").addEventListener("click", () => $("resume").click());
+$("resumeDrop").addEventListener("dragover", (event) => {
+  event.preventDefault();
+  $("resumeDrop").classList.add("dragging");
+});
+$("resumeDrop").addEventListener("dragleave", () => $("resumeDrop").classList.remove("dragging"));
+$("resumeDrop").addEventListener("drop", (event) => {
+  event.preventDefault();
+  $("resumeDrop").classList.remove("dragging");
+  pickResume(event.dataTransfer.files[0]);
+});
+$("resumeRemove").addEventListener("click", () => {
+  setResume(null);
+  $("resumeDrop").focus();
 });
 $("analysisLocation").addEventListener("change", renderUpskilling);
-$("analyzeForm").addEventListener("submit", async (event) => {
+$("analyzeForm").addEventListener("submit", (event) => {
   event.preventDefault();
-  if (!profileLines().length || profileLines().some((line) => !recognizeProfile(line))) {
-    showError("analysisError", "Enter a supported public profile URL on each line. Open Supported platforms to see the list.");
+  const lines = profileLines();
+  if (!lines.length) return showError("analysisError", "Paste at least one profile link.");
+  if (!session) {
+    // Keep what was typed (the form stays as it is) and come back here after logging in.
+    authNext = "analyze";
+    location.hash = "login";
+    toast("Log in to run your analysis. We kept what you typed.");
     return;
   }
-  if (!$("job").value.trim()) {
-    showError("analysisError", "Add a target job or a short description of the role.");
-    return;
+  const checks = lines.map(checkProfileLine);
+  if (checks.some((check) => check.state === "unknown")) {
+    return showError("analysisError", "Enter a supported profile URL on each line. The left panel lists the supported platforms.");
   }
-  showError("analysisError", "");
-  const recipe = pickAssessment($("job").value);
-  const senior = /senior|\bsr\.?\b|lead|principal|staff|speciali[sz]ed|architect|production.scale/i.test($("job").value);
-  const submit = $("analyzeForm").querySelector('[type="submit"]');
-  submit.disabled = true;
-  $("fillSample").disabled = true;
-  $("results").classList.add("hidden");
-  $("loading").classList.remove("hidden");
-  $("loading").setAttribute("role", "status");
-  $("loadingText").textContent = "Matching evidence from your profiles…";
-  await new Promise((resolve) => setTimeout(resolve, 900));
-  renderAssessment(recipe, senior);
-  $("loading").classList.add("hidden");
-  submit.disabled = false;
-  $("fillSample").disabled = false;
-  if (!$("view-analyze").classList.contains("hidden")) $("results").scrollIntoView({ block: "start", behavior: "smooth" });
+  const unlinked = checks.find((check) => check.state === "unlinked");
+  if (unlinked) return showError("analysisError", `Link your ${unlinked.platform.name} account before analyzing it: press "Link ${unlinked.platform.name}" next to the profile.`);
+  const mismatch = checks.find((check) => check.state === "mismatch");
+  if (mismatch) return showError("analysisError", `${mismatch.line} isn't your linked ${mismatch.platform.name} account (@${mismatch.linked.handle}). You can only analyze profiles you own.`);
+  if (!$("job").value.trim()) return showError("analysisError", "Add at least one target job: a posting link, its description, or the role you want.");
+  if (jobsStale()) {
+    // Show the requirements and the ranked projects first, so you choose what gets evaluated.
+    readJobs();
+    $("projectPicker").classList.contains("hidden") ? $("jobReqs").scrollIntoView({ block: "nearest", behavior: "smooth" }) : $("projectPicker").scrollIntoView({ block: "nearest", behavior: "smooth" });
+    if (!$("projectPicker").classList.contains("hidden")) return showError("analysisError", "We ranked your projects for these jobs. Check which ones to evaluate, then press Analyze my fit again.");
+  }
+  const projects = pickerKeys();
+  if (projects && !projects.length) return showError("analysisError", "Pick at least one project to evaluate.");
+  runAnalysis({ profiles: $("profiles").value, job: $("job").value, resume: resumeFile, location: $("analysisLocation").value, projects, example: exampleMode });
 });
 
 $("communityFilter").addEventListener("change", renderExplore);
@@ -708,9 +1769,9 @@ $("authSwitch").addEventListener("click", (event) => {
   signup = !signup;
   $("nameField").classList.toggle("hidden", !signup);
   $("authName").required = signup;
-  $("authTitle").textContent = signup ? "Become a contributor" : "Contributor login";
+  renderLogin();
   $("authSubmit").textContent = signup ? "Create account" : "Log in";
-  $("authSwitchText").textContent = signup ? "Already a contributor?" : "New here?";
+  $("authSwitchText").textContent = signup ? "Already have an account?" : "New here?";
   $("authSwitch").textContent = signup ? "Log in" : "Create an account";
 });
 $("authForm").addEventListener("submit", (event) => {
@@ -724,17 +1785,6 @@ $("openContribute").addEventListener("click", () => {
   showError("contribError", "");
   $("cDate").min = today();
   openModal("contribModal");
-});
-$("fillContributionSample").addEventListener("click", () => {
-  $("cLink").value = "https://example.com/events/web-accessibility-workshop";
-  $("cTitle").value = "Web Accessibility Workshop";
-  $("cNiche").value = "Web development";
-  $("cType").value = "Workshop";
-  $("cDate").value = today();
-  $("cDate").stepUp(7);
-  $("cState").value = "Online";
-  $("cNotes").value = "A hands-on session on keyboard navigation and accessible forms.";
-  showError("contribError", "");
 });
 $("contribForm").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -752,14 +1802,14 @@ $("contribForm").addEventListener("submit", (event) => {
   });
   closeModal();
   renderContributor();
-  toast("Contribution submitted. Follow its progress from your dashboard.");
+  toast("Event sent in. Follow its review below.");
 });
-$("openAccount").addEventListener("click", () => {
+function openAccountModal() {
   $("accName").value = session.name;
   $("accEmail").value = session.email;
   $("accPass").value = "";
   openModal("accountModal");
-});
+}
 $("accountForm").addEventListener("submit", (event) => {
   event.preventDefault();
   const name = $("accName").value.trim();
@@ -775,21 +1825,30 @@ $("accountForm").addEventListener("submit", (event) => {
   $("accPass").value = "";
   closeModal();
   renderContributor();
+  renderAccountUI();
+  if (location.hash === "#profile") renderProfile();
   toast(passwordChanged ? "Profile saved. Password updated." : "Profile saved.");
 });
-$("logoutBtn").addEventListener("click", () => {
-  closeModal();
-  session = null;
-  renderContributor();
-  $("demoLogin").focus();
-  toast("Logged out.");
-});
+$("logoutBtn").addEventListener("click", logout);
 
 document.addEventListener("click", async (event) => {
   const button = event.target.closest("button");
   if (button?.hasAttribute("data-close") || event.target === activeModal) return closeModal();
   if (!button) return;
+  if (button.dataset.session) {
+    loadSession(button.dataset.session);
+    if (location.hash !== "#analyze") location.hash = "analyze";
+    return;
+  }
+  if (button.dataset.linkPlatform) return startLink(button.dataset.linkPlatform, button.dataset.linkHandle || "");
+  if (button.dataset.unlink && session) return unlinkPlatform(button.dataset.unlink);
   const { sub, project, resource, job, community, niche, review, reward, share, copy } = button.dataset;
+  if (button.dataset.contribFilter) {
+    contribFilter = button.dataset.contribFilter;
+    renderContributor();
+    return;
+  }
+  if (button.hasAttribute("data-open-contribute")) return $("openContribute").click();
   const eventId = button.dataset.event;
   if (sub) {
     document.querySelectorAll(".subtab").forEach((tab) => {
@@ -801,7 +1860,7 @@ document.addEventListener("click", async (event) => {
   }
   if (project !== undefined) {
     const item = assessment.projects[Number(project)];
-    showDetail(item.title, `<p class="muted">${escapeHTML(item.description)}</p>${chips(item.tags)}<ol class="detail-steps">${item.steps.map((step) => `<li>${escapeHTML(step)}</li>`).join("")}</ol><p class="muted small">Deliverable: a public repository, a reproducible demo and a short write-up. Estimated effort: ${escapeHTML(item.duration)}.</p>`);
+    showDetail(item.title, `<p class="muted">${escapeHTML(item.description)}</p>${chips(item.tags)}<ol class="detail-steps numbered">${item.steps.map((step) => `<li>${escapeHTML(step)}</li>`).join("")}</ol>${item.proof ? `<div class="proof"><span class="map-label">What this proves</span><p>${escapeHTML(item.proof)}</p></div>` : ""}<p class="muted small">Deliverable: a public repository, a reproducible demo and a short write-up. Estimated effort: ${escapeHTML(item.duration)}.</p>`);
   }
   if (resource !== undefined) {
     const item = assessment.resources[Number(resource)];
@@ -809,7 +1868,7 @@ document.addEventListener("click", async (event) => {
   }
   if (job !== undefined) {
     const item = assessment.jobs[Number(job)];
-    showDetail(item.title, `<p>${escapeHTML(item.company)}</p><p class="muted small field-hint">${escapeHTML(item.location)} · ${escapeHTML(item.salary)}</p><p class="mt">${escapeHTML(item.description)}</p>`);
+    showDetail(item.title, jobDetailHTML(item));
   }
   if (community !== undefined) {
     const item = MOCK.communities[Number(community)];
@@ -825,13 +1884,17 @@ document.addEventListener("click", async (event) => {
     $("communityFilter").focus();
   }
   if (review && session) reviewContribution(review);
+  if (button.dataset.rewardOpen && session) return showRewardDetail(button.dataset.rewardOpen);
+  if (button.hasAttribute("data-clear-shop")) return clearShopFilters();
   if (reward && session) {
     const item = MOCK.rewards.find((entry) => entry.id === reward);
     if (session.points < item.cost || session.redeemed.some((entry) => entry.id === item.id)) return;
     session.points -= item.cost;
     session.redeemed.push({ ...item, code: `DT-${item.id.toUpperCase()}-${String(session.redeemed.length + 1).padStart(3, "0")}` });
     renderContributor();
-    toast(item.type === "badge" ? "Community Builder badge unlocked." : "Voucher unlocked.");
+    if (location.hash === "#rewards") renderRewards();
+    if (shop.detail === item.id && activeModal === $("detailModal")) showRewardDetail(item.id);
+    toast(`Ticket for ${item.title} redeemed. Your code is ready.`);
   }
   if (share && session) {
     const key = `${today()}:${share}`;
@@ -844,7 +1907,7 @@ document.addEventListener("click", async (event) => {
   if (copy) {
     try {
       await navigator.clipboard.writeText(copy);
-      toast("Voucher code copied.");
+      toast("Copied.");
     } catch {
       toast(`Copy this code manually: ${copy}`);
     }

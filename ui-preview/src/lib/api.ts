@@ -141,6 +141,59 @@ export interface StaticData {
   rewards: Reward[]
 }
 
+/** A live posting behind the Explore map (GET /api/market): a Posting plus where it was placed. */
+export interface MarketPosting extends Omit<Job, "tier"> {
+  key: string
+  /** Seeded niche name, or null when it couldn't be classified. */
+  niche: string | null
+  /** State parsed from the location; null when it only says "Malaysia" or is remote. */
+  state: string | null
+  source: "map" | "analysis"
+}
+export interface MarketStatus {
+  status: "ready" | "refreshing" | "empty" | "disabled"
+  message: string | null
+  refreshed_at: number | null
+  refresh_days: number
+  searches_used: number
+  warnings: string[]
+  niches: string[]
+  postings: MarketPosting[]
+}
+
+/** GitHub developer counts per state: `niches` is null for a niche with no language signal (Cybersecurity). */
+export interface GitHubSupply {
+  states: Record<string, { total: number; niches: Record<string, number | null> }>
+  malaysia: number | null
+  niche_languages: Record<string, string[] | null>
+  terms: Record<string, string[]>
+  queries: number
+  complete: boolean
+  token: boolean
+  error: string | null
+}
+/** OpenDOSM workforce (persons), the last 12 quarters per state, districts for the latest year, national ICT. */
+export interface Workforce {
+  quarters: string[]
+  states: Record<string, (number | null)[]>
+  national: (number | null)[]
+  district_year: number | null
+  districts: { state: string; district: string; employed: number }[]
+  ict: { month: string | null; info_comm_employees: number | null; formal_employees: number | null }
+  sources: string[]
+}
+export interface SupplyStatus {
+  status: "ready" | "refreshing" | "empty"
+  message: string | null
+  refreshed_at: number | null
+  refresh_days: number
+  progress: { done: number; total: number } | null
+  warnings: string[]
+  niche_languages: Record<string, string[] | null>
+  github: GitHubSupply | null
+  workforce: Workforce | null
+}
+
 async function json<T>(response: Response): Promise<T> {
   const body = await response.json().catch(() => ({}))
   if (!response.ok) throw new Error(body.detail || `Request failed (${response.status})`)
@@ -158,6 +211,12 @@ export const api = {
     if (!Array.isArray(data.platforms)) throw new Error("Not the DeveloperTangan backend.")
     return data
   },
+  getMarket: () => fetch(`${API_BASE}/api/market`).then((r) => json<MarketStatus>(r)),
+  /** Forces a refresh (12 SerpAPI searches); the backend allows one an hour and answers 429 otherwise. */
+  refreshMarket: () => fetch(`${API_BASE}/api/market/refresh`, { method: "POST" }).then((r) => json<unknown>(r)),
+  getSupply: () => fetch(`${API_BASE}/api/supply`).then((r) => json<SupplyStatus>(r)),
+  /** GitHub search is paced (10-30 queries/min), so a refresh runs for minutes; at most one an hour. */
+  refreshSupply: () => fetch(`${API_BASE}/api/supply/refresh`, { method: "POST" }).then((r) => json<unknown>(r)),
   startAnalysis: (form: FormData) =>
     fetch(`${API_BASE}/api/analyze`, { method: "POST", body: form }).then((r) => json<{ id: string }>(r)),
   async pollAnalysis(id: string, onProgress: (status: AnalysisStatus) => void): Promise<AnalysisStatus> {
