@@ -19,7 +19,7 @@ class Chunk:
     url: str
     title: str
     text: str
-    kind: str = "page"  # the source document's kind: repo (README), code, config, resume, notebook, ...
+    kind: str = "page"  # the source document's kind: repo (README), repo-stats, resume, notebook, ...
 
 
 def split_words(text: str, window: int = WINDOW_WORDS, overlap: int = OVERLAP_WORDS) -> list[str]:

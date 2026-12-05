@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job Fit Analyzer</title>
+<style>
+  :root {
+    --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666; --line: #e7e7e7;
+    --ring: rgba(11,11,11,0.10); --accent: #2a6fdb; --accent-track: #dbe7fa; --accent-ink: #ffffff;
+    --good: #0aac23; --good-track: #d8f3dc; --good-text: #006c10;
+    --warn: #fbb315; --warn-track: #fdefc8; --warn-text: #7a5200;
+    --serious: #f18a59; --serious-track: #fce3d6; --serious-text: #8a3b12;
+    --crit: #dc3c3d; --crit-track: #f8dada; --crit-text: #a32122;
+    --note: #fff8e6; --note-line: #f2d68a; --error: #fdecec; --error-line: #f1b5b5;
+    --radius: 12px; --shadow: 0 1px 2px rgba(0,0,0,.04), 0 4px 16px rgba(0,0,0,.04);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c; --line: #303030;
+      --ring: rgba(255,255,255,0.10); --accent: #6ea2f5; --accent-track: #1f2d45; --accent-ink: #0b0b0b;
+      --good-track: #143a1b; --good-text: #53c556; --warn-track: #3d3115; --warn-text: #fbc94f;
+      --serious-track: #3d2418; --serious-text: #f6a982; --crit-track: #3d1a1a; --crit-text: #f08585;
+      --note: #2a2414; --note-line: #5c4a1c; --error: #2e1616; --error-line: #6b2b2b;
+      --shadow: none;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { padding: 20px 24px 8px; max-width: 1280px; margin: 0 auto; display: flex; align-items: baseline;
+           gap: 16px; flex-wrap: wrap; }
+  header h1 { font-size: 22px; margin: 0; }
+  header p { margin: 0; color: var(--ink-2); flex: 1; }
+  header a { color: var(--accent); font-size: 14px; }
+  main { max-width: 1280px; margin: 0 auto; padding: 8px 24px 48px; display: grid; gap: 24px;
+         grid-template-columns: minmax(340px, 440px) 1fr; align-items: start; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--surface); border: 1px solid var(--ring); border-radius: var(--radius);
+          box-shadow: var(--shadow); padding: 20px; }
+  form .card + .card { margin-top: 16px; }
+  h2 { font-size: 16px; margin: 0 0 4px; }
+  h3 { font-size: 15px; margin: 0 0 6px; }
+  .hint { color: var(--ink-2); font-size: 13px; margin: 0 0 12px; }
+  label { display: block; font-weight: 600; font-size: 13px; margin: 12px 0 4px; }
+  label .opt { font-weight: 400; color: var(--ink-2); }
+  input[type=text], input[type=password], textarea {
+    width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; font: inherit;
+    background: var(--surface); color: var(--ink); }
+  input:focus, textarea:focus, button:focus-visible, .drop:focus-within {
+    outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
+  textarea { resize: vertical; min-height: 180px; }
+  #website_urls { min-height: 64px; }
+  .counter { font-size: 12px; color: var(--ink-2); text-align: right; margin-top: 2px; }
+  .field-error { color: var(--crit-text); font-size: 13px; margin-top: 4px; }
+  .invalid { border-color: var(--crit) !important; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  @media (max-width: 480px) { .grid2 { grid-template-columns: 1fr; } }
+  .disabled-note { font-size: 12px; color: var(--ink-2); margin-top: 2px; }
+  .drop { border: 1.5px dashed var(--line); border-radius: 10px; padding: 18px; text-align: center;
+          color: var(--ink-2); cursor: pointer; position: relative; transition: background .15s; }
+  .drop.over { background: var(--accent-track); border-color: var(--accent); }
+  .drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .file-chip { display: inline-flex; gap: 8px; align-items: center; background: var(--accent-track);
+               color: var(--ink); padding: 6px 10px; border-radius: 999px; font-size: 13px; margin-top: 10px; }
+  .file-chip button { background: none; border: 0; color: var(--ink-2); cursor: pointer; font-size: 16px; padding: 0 2px; }
+  .actions { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 8px;
+                   padding: 11px 18px; font: 600 15px system-ui, sans-serif; cursor: pointer; flex: 1; }
+  button.primary:disabled { opacity: .6; cursor: progress; }
+  button.ghost { background: none; border: 1px solid var(--line); color: var(--ink); border-radius: 8px;
+                 padding: 10px 14px; font: inherit; cursor: pointer; }
+  button.ghost:hover { background: var(--page); }
+  .empty { text-align: center; color: var(--ink-2); padding: 64px 24px; }
+  .empty .big { font-size: 40px; }
+  .spinner { width: 36px; height: 36px; border: 3px solid var(--accent-track); border-top-color: var(--accent);
+             border-radius: 50%; animation: spin 0.9s linear infinite; margin: 0 auto 12px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .alert { border-radius: 10px; padding: 14px 16px; border: 1px solid; }
+  .alert.error { background: var(--error); border-color: var(--error-line); }
+  .alert.note { background: var(--note); border-color: var(--note-line); font-size: 14px; }
+  .alert ul { margin: 6px 0 0; padding-left: 20px; }
+  #results > * + * { margin-top: 16px; }
+
+  /* score hero */
+  .hero { display: grid; grid-template-columns: auto 1fr; gap: 8px 24px; align-items: center; }
+  .score { font-size: 56px; font-weight: 650; line-height: 1; }
+  .score small { font-size: 18px; color: var(--ink-2); font-weight: 500; }
+  .verdict { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 14px;
+             padding: 4px 10px; border-radius: 999px; }
+  .verdict.good { background: var(--good-track); color: var(--good-text); }
+  .verdict.warn { background: var(--warn-track); color: var(--warn-text); }
+  .verdict.crit { background: var(--crit-track); color: var(--crit-text); }
+  .headline-job { font-size: 18px; font-weight: 600; margin: 6px 0 0; }
+  .meter { grid-column: 1 / -1; height: 10px; border-radius: 999px; overflow: hidden; margin-top: 8px; }
+  .meter > div { height: 100%; border-radius: 999px; }
+  .meter.good { background: var(--good-track); } .meter.good > div { background: var(--good); }
+  .meter.warn { background: var(--warn-track); } .meter.warn > div { background: var(--warn); }
+  .meter.crit { background: var(--crit-track); } .meter.crit > div { background: var(--crit); }
+  .scale { grid-column: 1 / -1; position: relative; height: 16px; font-size: 12px; color: var(--ink-2); }
+  .scale span { position: absolute; top: 0; white-space: nowrap; }
+  .scale span.mid { transform: translateX(-50%); }
+  .scale span.end { right: 0; }
+  .meter { position: relative; }
+  .meter .tick { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--surface); }
+  .prose p { margin: 0; }
+  .prose p + p { margin-top: 10px; }
+
+  /* next steps */
+  .steps { list-style: none; padding: 0; margin: 8px 0 0; counter-reset: step; }
+  .steps li { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px 14px 52px; position: relative;
+              counter-increment: step; }
+  .steps li + li { margin-top: 10px; }
+  .steps li::before { content: counter(step); position: absolute; left: 16px; top: 14px; width: 24px; height: 24px;
+                      border-radius: 50%; background: var(--accent-track); color: var(--ink); font-weight: 650;
+                      font-size: 13px; display: grid; place-items: center; }
+  .steps .meta { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
+  .tag { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--page);
+         border: 1px solid var(--line); color: var(--ink-2); }
+  .tag.high { background: var(--crit-track); border-color: transparent; color: var(--crit-text); }
+  .tag.medium { background: var(--warn-track); border-color: transparent; color: var(--warn-text); }
+  .steps h3 { margin: 2px 0 4px; }
+  .steps p { margin: 4px 0 0; }
+  .steps .why { color: var(--ink-2); }
+
+  /* skills table */
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; font-size: 12px; color: var(--ink-2); font-weight: 600; padding: 6px 8px;
+       border-bottom: 1px solid var(--line); }
+  td { padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-size: 12px; font-weight: 600;
+          padding: 2px 8px; border-radius: 999px; }
+  .chip.strong { background: var(--good-track); color: var(--good-text); }
+  .chip.moderate { background: var(--warn-track); color: var(--warn-text); }
+  .chip.weak { background: var(--serious-track); color: var(--serious-text); }
+  .chip.missing { background: var(--crit-track); color: var(--crit-text); }
+  .evidence { color: var(--ink-2); font-size: 13px; }
+  .table-wrap { overflow-x: auto; }
+
+  /* components */
+  .comp { display: grid; grid-template-columns: 170px 1fr 48px; gap: 4px 12px; align-items: center; margin-top: 12px; }
+  .comp .name { font-weight: 600; font-size: 14px; }
+  .comp .name span { font-weight: 400; color: var(--ink-2); font-size: 12px; }
+  .comp .bar { height: 8px; border-radius: 999px; background: var(--accent-track); overflow: hidden; }
+  .comp .bar > div { height: 100%; background: var(--accent); border-radius: 999px; }
+  .comp .val { font-variant-numeric: tabular-nums; text-align: right; font-size: 14px; }
+  .comp .explain { grid-column: 2 / -1; color: var(--ink-2); font-size: 13px; margin-top: -2px; }
+  @media (max-width: 560px) { .comp { grid-template-columns: 1fr 48px; } .comp .bar { grid-column: 1 / -1; grid-row: 2; }
+                              .comp .explain { grid-column: 1 / -1; } }
+  details > summary { cursor: pointer; font-weight: 600; }
+  details[open] > summary { margin-bottom: 8px; }
+  pre { background: var(--page); border: 1px solid var(--line); border-radius: 8px; padding: 12px; overflow: auto;
+        max-height: 420px; font-size: 12px; }
+  .sources { list-style: none; padding: 0; margin: 0; }
+  .sources li { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .sources li:last-child { border-bottom: 0; }
+  .sources .stats { color: var(--ink-2); font-size: 13px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  @media (max-width: 600px) {
+    header p { flex-basis: 100%; order: 3; }
+    main { padding: 8px 12px 32px; }
+    .card { padding: 16px; }
+    button.primary { flex-basis: 100%; }
+    /* skill table → stacked rows: name + status on top, details underneath */
+    .skills thead { display: none; }
+    .skills tr { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 10px 0;
+                 border-bottom: 1px solid var(--line); }
+    .skills tr:last-child { border-bottom: 0; }
+    .skills td { border: 0; padding: 0; }
+    .skills td.need { grid-column: 1; grid-row: 2; color: var(--ink-2); font-size: 13px; }
+    .skills td.status { grid-column: 2; grid-row: 1; }
+    .skills td.evidence { grid-column: 1 / -1; }
+  }
+  /* AI option */
+  .switch { display: flex; gap: 12px; align-items: flex-start; margin-top: 8px; cursor: pointer; font-weight: 400; }
+  .switch input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--accent); flex: none; }
+  .switch strong { display: block; font-size: 14px; }
+  .switch span { color: var(--ink-2); font-size: 13px; }
+  .switch.off { cursor: not-allowed; opacity: .6; }
+  .mode-tag { display: inline-flex; margin-left: 8px; vertical-align: 2px; }
+  /* project ideas */
+  .ideas { display: grid; gap: 12px; margin-top: 8px; }
+  .idea { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .idea .meta { display: flex; gap: 6px; flex-wrap: wrap; }
+  .idea h3 { margin: 6px 0 4px; }
+  .idea p { margin: 4px 0 0; }
+  .idea .why { color: var(--ink-2); }
+  .idea ol { margin: 8px 0 0; padding-left: 20px; }
+  .idea ol li + li { margin-top: 2px; }
+  .idea .guides { margin-top: 10px; font-size: 13px; }
+  .idea .guides a { color: var(--accent); }
+  .idea .tag.easy { background: var(--good-track); border-color: transparent; color: var(--good-text); }
+  .idea .tag.medium { background: var(--accent-track); border-color: transparent; color: var(--ink); }
+  .idea .tag.hard { background: var(--serious-track); border-color: transparent; color: var(--serious-text); }
+  .reason { color: var(--ink); font-size: 13px; }
+  .reason + .evidence { margin-top: 2px; }
+  .bonus-note { margin: 4px 0 0; }
+  .refs { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; }
+  .refs li { color: var(--ink-2); font-size: 13px; line-height: 1.4; }
+  .refs .where { color: var(--ink); font-weight: 600; }
+  .refs .quote { display: block; font-style: italic; border-left: 2px solid var(--line); padding-left: 8px;
+                 margin-top: 2px; overflow-wrap: anywhere; }
+  .refs a { white-space: nowrap; }
+  .refs-more summary { font-size: 13px; color: var(--accent); cursor: pointer; margin-top: 4px; }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Job Fit Analyzer</h1>
+  <p>See how well your profiles match a job, and what to do next.</p>
+  <a href="/docs">API docs</a>
+</header>
+
+<main>
+  <form id="form" novalidate>
+    <section class="card" aria-labelledby="job-h">
+      <h2 id="job-h">1. The job</h2>
+      <p class="hint">Paste the whole posting, including the requirements and nice-to-haves.</p>
+      <label for="job_title">Job title</label>
+      <input type="text" id="job_title" name="job_title" placeholder="e.g. Data Analyst Intern" maxlength="200" autocomplete="off">
+      <label for="job_description">Job description</label>
+      <textarea id="job_description" name="job_description" maxlength="50000"
+                placeholder="Copy everything from the job post and paste it here…"></textarea>
+      <div class="counter" id="desc-counter" aria-live="polite"></div>
+    </section>
+
+    <section class="card" aria-labelledby="prof-h">
+      <h2 id="prof-h">2. Your profiles</h2>
+      <p class="hint">Fill in any you have. A username or a link to your profile both work.</p>
+      <div class="grid2">
+        <div><label for="github_username">GitHub</label>
+          <input type="text" id="github_username" name="github_username" placeholder="octocat" autocomplete="off"></div>
+        <div><label for="gitlab_username">GitLab</label>
+          <input type="text" id="gitlab_username" name="gitlab_username" placeholder="username" autocomplete="off"></div>
+        <div><label for="stackoverflow_user">Stack Overflow</label>
+          <input type="text" id="stackoverflow_user" name="stackoverflow_user" placeholder="profile link" autocomplete="off"></div>
+        <div><label for="codeforces_handle">Codeforces</label>
+          <input type="text" id="codeforces_handle" name="codeforces_handle" placeholder="handle" autocomplete="off"></div>
+        <div><label for="huggingface_username">Hugging Face</label>
+          <input type="text" id="huggingface_username" name="huggingface_username" placeholder="username" autocomplete="off"></div>
+        <div><label for="kaggle_username">Kaggle</label>
+          <input type="text" id="kaggle_username" name="kaggle_username" placeholder="username" autocomplete="off">
+          <div class="disabled-note" id="kaggle-note" hidden>Not set up on this server yet.</div></div>
+      </div>
+      <label for="website_urls">Websites <span class="opt">(portfolio, blog: one per line, up to 5)</span></label>
+      <textarea id="website_urls" name="website_urls" placeholder="https://yourname.dev"></textarea>
+    </section>
+
+    <section class="card" aria-labelledby="cv-h">
+      <h2 id="cv-h">3. Your resume <span class="opt" style="font-weight:400;color:var(--ink-2)">(recommended)</span></h2>
+      <p class="hint">PDF, Word (.docx) or text, up to 5 MB. It stays on this server and isn't stored.</p>
+      <div class="drop" id="drop">
+        <input type="file" id="resume" name="resume" accept=".pdf,.docx,.txt,.md" aria-label="Choose resume file">
+        <div><strong>Drop your resume here</strong> or click to choose a file</div>
+      </div>
+      <div id="file-chip"></div>
+    </section>
+
+    <section class="card" aria-labelledby="ai-h">
+      <h2 id="ai-h">4. How should we read it?</h2>
+      <label class="switch" id="ai-switch">
+        <input type="checkbox" id="use_ai">
+        <div><strong>Use AI for a deeper read</strong>
+          <span>A cloud AI model reads the job, judges your evidence and suggests three projects for this job
+            (easy, medium and hard). It
+            can take up to two minutes. The job post and your resume and profile details (not your name or
+            contact details) are sent to the AI provider this server uses<span id="ai-providers"></span>.</span></div>
+      </label>
+      <div class="disabled-note" id="ai-note" hidden>AI isn't set up on this server yet. Free providers can be
+        added by whoever runs it (see DEPLOY.md).</div>
+    </section>
+
+    <section class="card" id="key-card" hidden aria-labelledby="key-h">
+      <h2 id="key-h">API key</h2>
+      <p class="hint">This server requires a key.</p>
+      <label for="api_key">X-API-Key</label>
+      <input type="password" id="api_key" autocomplete="off">
+    </section>
+
+    <div class="actions">
+      <button type="submit" class="primary" id="submit">Analyze my fit</button>
+      <button type="button" class="ghost" id="example">Try an example</button>
+      <button type="button" class="ghost" id="clear">Clear</button>
+    </div>
+  </form>
+
+  <section id="results" aria-live="polite" aria-busy="false">
+    <div class="card empty">
+      <svg class="big" aria-hidden="true" width="44" height="44" viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="22" cy="22" r="19"/><circle cx="22" cy="22" r="12"/><circle cx="22" cy="22" r="5"/></svg>
+      <p><strong>Your results will appear here.</strong></p>
+      <p>Add a job and at least one profile or your resume, then press <em>Analyze my fit</em>.</p>
+    </div>
+  </section>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const FIELDS = ["job_title", "job_description", "github_username", "gitlab_username", "stackoverflow_user",
+                "codeforces_handle", "huggingface_username", "kaggle_username", "website_urls"];
+const MIN_DESC = 50;
+const STORE = "jobfit.form.v1";
+const AI_STORE = "jobfit.ai.v1";
+let resumeFile = null;
+
+/* Build DOM safely: every string becomes a text node (no innerHTML with data). */
+function el(tag, attrs = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === "class") n.className = v;
+    else if (k === "style") n.style.cssText = v;
+    else n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) n.append(kid.nodeType ? kid : String(kid));
+  return n;
+}
+
+/* ---------- form state ---------- */
+function save() {
+  const data = Object.fromEntries(FIELDS.map((f) => [f, $(f).value]));
+  try {
+    localStorage.setItem(STORE, JSON.stringify(data));
+    if (!$("use_ai").disabled) localStorage.setItem(AI_STORE, $("use_ai").checked ? "1" : "0");
+  } catch {}
+}
+function restore() {
+  try {
+    const data = JSON.parse(localStorage.getItem(STORE) || "{}");
+    for (const f of FIELDS) if (data[f]) $(f).value = data[f];
+    $("use_ai").checked = localStorage.getItem(AI_STORE) === "1";
+  } catch {}
+}
+function updateCounter() {
+  const n = $("job_description").value.trim().length;
+  $("desc-counter").textContent = n < MIN_DESC
+    ? `${n} characters: paste at least ${MIN_DESC}`
+    : `${n.toLocaleString()} characters`;
+}
+function setFile(file) {
+  resumeFile = file;
+  const box = $("file-chip");
+  box.replaceChildren();
+  if (!file) return;
+  const remove = el("button", { type: "button", "aria-label": "Remove resume" }, "×");
+  remove.onclick = () => { $("resume").value = ""; setFile(null); };
+  box.append(el("span", { class: "file-chip" }, file.name, ` (${Math.ceil(file.size / 1024)} KB)`, remove));
+}
+function clearErrors() {
+  document.querySelectorAll(".field-error").forEach((n) => n.remove());
+  document.querySelectorAll(".invalid").forEach((n) => { n.classList.remove("invalid"); n.removeAttribute("aria-invalid"); });
+}
+function fieldError(id, msg) {
+  const input = $(id);
+  if (!input) return false;
+  input.classList.add("invalid");
+  input.setAttribute("aria-invalid", "true");
+  const note = el("div", { class: "field-error", id: id + "-err" }, msg);
+  input.setAttribute("aria-describedby", note.id);
+  (id === "job_description" ? $("desc-counter") : input).after(note);
+  return true;
+}
+function validate() {
+  clearErrors();
+  let ok = true;
+  if (!$("job_title").value.trim()) { fieldError("job_title", "Enter the job title."); ok = false; }
+  const d = $("job_description").value.trim().length;
+  if (d < MIN_DESC) {
+    fieldError("job_description", d ? "That's too short: paste the full job posting." : "Paste the job description.");
+    ok = false;
+  }
+  const hasSource = resumeFile || FIELDS.slice(2).some((f) => $(f).value.trim());
+  if (!hasSource) {
+    ok = false;
+    $("github_username").closest(".card").querySelector(".hint")
+      .after(el("div", { class: "field-error" }, "Add at least one profile, or upload your resume below."));
+  }
+  if (!ok) document.querySelector(".invalid, .field-error")?.scrollIntoView({ behavior: "smooth", block: "center" });
+  return ok;
+}
+
+/* ---------- request ---------- */
+async function analyze(ev) {
+  ev.preventDefault();
+  save();
+  if (!validate()) return;
+  const fd = new FormData();
+  for (const f of FIELDS) { const v = $(f).value.trim(); if (v) fd.append(f, v); }
+  if (resumeFile) fd.append("resume", resumeFile);
+  const useAi = $("use_ai").checked && !$("use_ai").disabled;
+  fd.append("mode", useAi ? "ai" : "rules");
+  const headers = {};
+  if ($("api_key").value) headers["X-API-Key"] = $("api_key").value;
+
+  showLoading(useAi);
+  $("submit").disabled = true;
+  try {
+    const res = await fetch("/v1/analyze", { method: "POST", body: fd, headers });
+    const body = await res.json().catch(() => null);
+    if (!res.ok) return showError(body?.error || { message: `Request failed (HTTP ${res.status})` });
+    renderReport(body);
+  } catch (e) {
+    showError({ message: "Couldn't reach the server. Is it running?" });
+  } finally {
+    $("submit").disabled = false;
+    $("results").setAttribute("aria-busy", "false");
+  }
+}
+
+function showLoading(ai) {
+  const r = $("results");
+  r.setAttribute("aria-busy", "true");
+  r.replaceChildren(el("div", { class: "card empty" }, el("div", { class: "spinner", "aria-hidden": "true" }),
+    el("p", {}, el("strong", {}, ai ? "Reading your profiles and asking the AI model…" : "Reading your profiles…")),
+    el("p", {}, ai ? "With AI this can take up to two minutes on free tiers."
+                   : "This usually takes 5–20 seconds, depending on how many profiles you added.")));
+}
+
+const FRIENDLY = {
+  no_sources: "Add at least one profile, or upload your resume.",
+  unauthorized: "This server needs an API key. Enter it above and try again.",
+  resume_too_large: "Your resume file is too large. The limit is 5 MB.",
+  all_sources_failed: "We couldn't read any of the profiles you gave.",
+  too_many_urls: "Please give at most 5 websites.",
+};
+const FIELD_ALIASES = { "job.title": "job_title", "job.description": "job_description" };
+
+function showError(err) {
+  if (err.code === "unauthorized") $("key-card").hidden = false;
+  const items = [];
+  if (Array.isArray(err.details)) {
+    for (const d of err.details) {
+      const id = FIELD_ALIASES[d.field] || d.field;
+      if (!fieldError(id, d.message)) items.push(`${d.field ? d.field + ": " : ""}${d.message}`);
+    }
+  } else if (err.details && typeof err.details === "object") {
+    for (const [src, msg] of Object.entries(err.details)) items.push(`${sourceLabel(src)}: ${msg}`);
+  }
+  $("results").replaceChildren(el("div", { class: "alert error", role: "alert" },
+    el("strong", {}, FRIENDLY[err.code] || err.message || "Something went wrong."),
+    items.length ? el("ul", {}, items.map((t) => el("li", {}, t))) : null,
+    err.code === "invalid_request" && !items.length ? el("p", { style: "margin:6px 0 0" }, "Check the highlighted fields.") : null));
+}
+
+/* ---------- report ---------- */
+const VERDICT = {
+  "strong fit": { cls: "good", icon: "✓", label: "Strong fit" },
+  "partial fit": { cls: "warn", icon: "◐", label: "Partial fit" },
+  "weak fit": { cls: "crit", icon: "✕", label: "Weak fit" },
+};
+const STATUS = {
+  strong: { icon: "✓", label: "Strong" }, moderate: { icon: "◐", label: "Some evidence" },
+  weak: { icon: "△", label: "Weak" }, missing: { icon: "✕", label: "Not found" },
+};
+const PRIORITY = { high: "High priority", medium: "Worth doing", stretch: "Stretch goal" };
+const COMPONENT_NAMES = { skills: "Skills", projects: "Real-world evidence" };
+const PLATFORM = { github: "GitHub", gitlab: "GitLab", stackoverflow: "Stack Overflow", codeforces: "Codeforces",
+                   huggingface: "Hugging Face", kaggle: "Kaggle", website: "Website", resume: "Resume" };
+const STAT_LABELS = {
+  public_repos: "public repos", original_repos: "original repos", total_stars: "stars", repos_active_last_year: "active this year",
+  public_projects: "projects", reputation: "reputation", top_tags: "top tags", rating: "rating", max_rating: "max rating",
+  rank: "rank", problems_solved: "problems solved", top_topics: "top topics", models: "models", datasets: "datasets",
+  spaces: "Spaces", total_downloads: "downloads", notebooks: "notebooks", total_votes: "votes", sections: "sections",
+  title: "page title",
+};
+
+function sourceLabel(src) {
+  const [kind, ...rest] = src.split(":");
+  return `${PLATFORM[kind] || kind}${rest.length ? " (" + rest.join(":") + ")" : ""}`;
+}
+
+function section(title, ...kids) {
+  return el("section", { class: "card" }, el("h2", {}, title), ...kids);
+}
+
+const MODE = { ai: "Read by AI", mixed: "Partly read by AI", rules: "Read by rules" };
+function modeTag(a) {
+  if (!a || (a.requested_mode === "rules" && a.mode === "rules")) return null;
+  const used = a.usage ? [...new Set(Object.values(a.usage.providers))].join(", ") : "";
+  return el("span", { class: "tag mode-tag", title: used ? `Model: ${used}` : "" }, MODE[a.mode]);
+}
+function safeUrl(u) { return /^https?:\/\//i.test(u) ? u : null; }
+
+// One piece of evidence: where it is (linked when it's online), what it shows, and the exact words.
+function refItem(e) {
+  const short = (t, n) => (t.length > n ? t.slice(0, n - 3).trimEnd() + "…" : t);
+  const where = e.location || e.detail;
+  const url = e.url ? safeUrl(e.url) : null;
+  const what = e.location && e.detail && !e.detail.startsWith("resume ") ? e.detail : null;
+  return el("li", {},
+    el("span", { class: "where" }, where),
+    what && what !== where ? ` · ${short(what, 110)}` : null,
+    url ? [" ", el("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, "View ↗")] : null,
+    e.quote ? el("span", { class: "quote" }, `“${short(e.quote, 180)}”`) : null);
+}
+
+function ideaCard(i) {
+  const guides = i.tutorials.filter((t) => safeUrl(t.url));
+  return el("article", { class: "idea" },
+    el("div", { class: "meta" },
+      el("span", { class: `tag ${i.difficulty}` }, { easy: "Easy", medium: "Medium", hard: "Hard" }[i.difficulty] || i.difficulty),
+      el("span", { class: "tag" }, "Effort: ", i.effort),
+      i.skills.length ? el("span", { class: "tag" }, "Shows: ", i.skills.join(", ")) : null),
+    el("h3", {}, i.title),
+    el("p", { class: "why" }, i.why),
+    i.builds_on ? el("p", {}, "Builds on your project ", el("strong", {}, i.builds_on), ".") : null,
+    el("ol", {}, i.steps.map((s) => el("li", {}, s))),
+    guides.length ? el("div", { class: "guides" }, "Guides from build-your-own-x: ",
+      guides.flatMap((t, k) => [k ? " · " : "", el("a", { href: safeUrl(t.url), target: "_blank", rel: "noopener noreferrer" },
+        t.title), ` (${t.languages.join(" / ")})`])) : null);
+}
+
+function renderReport(r) {
+  const n = r.narrative;
+  const v = VERDICT[r.verdict];
+  const out = [];
+
+  // hero
+  out.push(el("section", { class: "card hero", "aria-label": "Overall result" },
+    el("div", { class: "score" }, String(r.overall_score), el("small", {}, " / 100")),
+    el("div", {},
+      el("span", { class: `verdict ${v.cls}` }, el("span", { "aria-hidden": "true" }, v.icon), v.label),
+      el("p", { class: "headline-job" }, r.job.title || "This role", modeTag(r.analysis)),
+      r.bonus && r.bonus.points > 0
+        ? el("p", { class: "hint bonus-note" }, `Includes +${r.bonus.points} bonus for nice-to-have skills.`) : null),
+    el("div", { class: `meter ${v.cls}`, role: "meter", "aria-valuemin": "0", "aria-valuemax": "100",
+                "aria-valuenow": String(r.overall_score), "aria-label": `Fit score ${r.overall_score} out of 100`,
+                title: `${r.overall_score} / 100: ${v.label}` },
+      el("div", { style: `width:${Math.max(2, r.overall_score)}%` }),
+      el("span", { class: "tick", style: "left:50%" }), el("span", { class: "tick", style: "left:75%" })),
+    el("div", { class: "scale", "aria-hidden": "true" },
+      el("span", { style: "left:0" }, "0"), el("span", { class: "mid", style: "left:50%" }, "50 partial"),
+      el("span", { class: "mid", style: "left:75%" }, "75 strong"), el("span", { class: "end" }, "100"))));
+
+  out.push(section("Summary", el("div", { class: "prose" }, el("p", {}, n.summary))));
+  out.push(section("What's working for you", el("div", { class: "prose" }, el("p", {}, n.strengths))));
+  out.push(section("What's holding you back", el("div", { class: "prose" }, el("p", {}, n.gaps))));
+
+  if (n.next_steps.length) {
+    out.push(section("Your next steps",
+      el("p", { class: "hint" }, "In order of impact. Each one gives you something concrete to show an employer."),
+      el("ol", { class: "steps" }, n.next_steps.map((s) => el("li", {},
+        el("div", { class: "meta" },
+          el("span", { class: `tag ${s.priority}` }, PRIORITY[s.priority]),
+          el("span", { class: "tag" }, "Effort: ", s.effort)),
+        el("h3", {}, s.title),
+        el("p", { class: "why" }, s.why),
+        el("p", {}, s.how))))));
+  }
+
+  if (r.project_ideas && r.project_ideas.length) {
+    out.push(section("Projects to build for this job",
+      el("p", { class: "hint" }, "Suggested by AI from the gaps above and what you've already built."),
+      el("div", { class: "ideas" }, r.project_ideas.map(ideaCard))));
+  }
+
+  // skill table
+  if (r.skill_matches.length) {
+    const rows = [...r.skill_matches].sort((a, b) => (b.required - a.required));
+    out.push(section("Skill by skill",
+      el("p", { class: "hint" }, "Every skill the posting asks for, and exactly where it shows."),
+      el("div", { class: "table-wrap" }, el("table", { class: "skills" },
+        el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Skill"), el("th", { scope: "col" }, "Needed"),
+                                    el("th", { scope: "col" }, "Status"), el("th", { scope: "col" }, "Where we found it"))),
+        el("tbody", {}, rows.map((m) => {
+          const st = STATUS[m.status];
+          const shown = m.reason ? 1 : 2;
+          const refs = m.evidence.map(refItem);
+          return el("tr", {},
+            el("td", {}, el("strong", {}, m.skill)),
+            el("td", { class: "need" }, m.required ? "Required" : "Nice to have (bonus)"),
+            el("td", { class: "status" }, el("span", { class: `chip ${m.status}` }, el("span", { "aria-hidden": "true" }, st.icon), st.label)),
+            el("td", { class: "evidence" },
+              m.reason ? el("div", { class: "reason" }, m.reason) : null,
+              refs.length ? el("ul", { class: "refs" }, refs.slice(0, shown)) : (m.reason ? null : "—"),
+              refs.length > shown ? el("details", { class: "refs-more" },
+                el("summary", {}, `${refs.length - shown} more`),
+                el("ul", { class: "refs" }, refs.slice(shown))) : null));
+        })))),
+      r.job.not_analysed && r.job.not_analysed.length
+        ? el("p", { class: "hint", style: "margin-top:8px" },
+            "Not analysed, because they aren't coding skills: ", r.job.not_analysed.join(", "), ".") : null));
+  }
+
+  // how scored
+  const comps = Object.entries(r.components);
+  out.push(el("section", { class: "card" }, el("details", {},
+    el("summary", {}, "How the score was calculated"),
+    el("p", { class: "hint", style: "margin-top:4px" }, n.how_scored),
+    comps.map(([k, c]) => {
+      const pct = Math.round(c.score * 100);
+      return el("div", { class: "comp" },
+        el("div", { class: "name" }, COMPONENT_NAMES[k] || k, " ", el("span", {}, `${Math.round(c.weight * 100)}% of score`)),
+        el("div", { class: "bar", role: "meter", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(pct),
+                    "aria-label": `${COMPONENT_NAMES[k] || k}: ${pct}%`, title: `${COMPONENT_NAMES[k] || k}: ${pct}%. ${c.explanation}` },
+          el("div", { style: `width:${Math.max(2, pct)}%` })),
+        el("div", { class: "val" }, `${pct}%`),
+        el("div", { class: "explain" }, c.explanation));
+    }),
+    r.bonus ? el("div", { class: "comp" },
+      el("div", { class: "name" }, "Bonus ", el("span", {}, `up to +${r.bonus.max_points} points`)),
+      el("div", { class: "bar", role: "meter", "aria-valuemin": "0", "aria-valuemax": String(r.bonus.max_points),
+                  "aria-valuenow": String(r.bonus.points), "aria-label": `Bonus: +${r.bonus.points} of ${r.bonus.max_points} points`,
+                  title: r.bonus.explanation },
+        el("div", { style: `width:${Math.max(2, (r.bonus.points / r.bonus.max_points) * 100)}%` })),
+      el("div", { class: "val" }, `+${r.bonus.points}`),
+      el("div", { class: "explain" }, r.bonus.explanation)) : null)));
+
+  // sources + warnings
+  const parts = r.profile.sources.map((s) => el("li", {}, el("strong", {}, sourceLabel(s))));
+  const a = r.analysis || {};
+  const warnings = [...(a.warnings || []), ...r.profile.warnings, ...r.job.warnings];
+  out.push(el("section", { class: "card" }, el("details", {},
+    el("summary", {}, `What we read (${r.profile.sources.length} source${r.profile.sources.length === 1 ? "" : "s"})`),
+    el("ul", { class: "sources" }, parts),
+    a.usage ? el("p", { class: "hint", style: "margin-top:8px" },
+      "AI: " + Object.entries(a.usage.providers).map(([step, m]) => `${step.replaceAll("_", " ")} by ${m}`).join("; ") +
+      `. ${a.usage.calls} call${a.usage.calls === 1 ? "" : "s"}, ${a.usage.input_tokens.toLocaleString()} input and ` +
+      `${a.usage.output_tokens.toLocaleString()} output tokens.`) : null)));
+  if (warnings.length) {
+    out.push(el("div", { class: "alert note", role: "note" },
+      el("strong", {}, "Things to know about this result"),
+      el("ul", {}, warnings.map((w) => el("li", {}, w)))));
+  }
+
+  // raw JSON
+  const pre = el("pre", {}, JSON.stringify(r, null, 2));
+  const copy = el("button", { type: "button", class: "ghost" }, "Copy JSON");
+  copy.onclick = async () => { await navigator.clipboard.writeText(pre.textContent); copy.textContent = "Copied"; };
+  out.push(el("section", { class: "card" }, el("details", {},
+    el("summary", {}, "Raw API response (for developers)"), copy, pre)));
+
+  $("results").replaceChildren(...out);
+  if (window.innerWidth <= 900) $("results").scrollIntoView({ behavior: "smooth" });
+}
+
+/* ---------- example ---------- */
+const EXAMPLE_JOB = `About the role
+We're looking for a Data Analyst Intern to help our operations team make better decisions with data.
+
+Responsibilities
+- Clean and analyse data with Python and SQL
+- Build dashboards in Tableau or Power BI
+- Automate recurring reports
+
+Requirements
+- Currently pursuing a degree in Computer Science, Statistics or a related field
+- Python (Pandas) and SQL
+- Experience with Tableau or Power BI
+
+Nice to have
+- Excel, web scraping, Git`;
+const EXAMPLE_RESUME = `Sam Lee
+sam@example.com
+
+EDUCATION
+Bachelor of Computer Science, Example University, 2023 - Present
+
+PROJECTS
+Bus Delay Analysis
+- Analysed 2 years of bus delay data with Python and Pandas; found the 3 worst routes
+- Published the notebook on GitHub
+Personal Budget Tracker
+- Flask app with a SQLite database
+
+EXPERIENCE
+Part-time Retail Assistant, Shop Co
+Jun 2023 - Dec 2024
+- Kept weekly stock spreadsheets in Excel
+
+SKILLS
+Python, Pandas, SQL, Excel, Git`;
+
+function loadExample() {
+  for (const f of FIELDS) $(f).value = "";
+  $("job_title").value = "Data Analyst Intern";
+  $("job_description").value = EXAMPLE_JOB;
+  setFile(new File([EXAMPLE_RESUME], "example-resume.txt", { type: "text/plain" }));
+  updateCounter(); clearErrors(); save();
+}
+
+/* ---------- wiring ---------- */
+restore();
+updateCounter();
+$("job_description").addEventListener("input", updateCounter);
+for (const f of FIELDS) $(f).addEventListener("change", save);
+$("use_ai").addEventListener("change", save);
+$("resume").addEventListener("change", (e) => setFile(e.target.files[0] || null));
+const drop = $("drop");
+["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach((t) => drop.addEventListener(t, () => drop.classList.remove("over")));
+drop.addEventListener("drop", (e) => { e.preventDefault(); if (e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]); });
+$("form").addEventListener("submit", analyze);
+$("example").addEventListener("click", loadExample);
+$("clear").addEventListener("click", () => {
+  for (const f of FIELDS) $(f).value = "";
+  $("resume").value = ""; setFile(null); clearErrors(); updateCounter(); save();
+});
+fetch("/health").then((r) => r.json()).then((h) => {
+  if (h.auth_required) $("key-card").hidden = false;
+  const names = [...new Set(Object.values(h.ai_providers || {}).flat())];
+  if (names.length) $("ai-providers").textContent = ` (${names.join(", ")})`;
+  if (h.configured && !h.configured.ai) {
+    $("use_ai").disabled = true; $("use_ai").checked = false;
+    $("ai-switch").classList.add("off"); $("ai-note").hidden = false;
+  }
+  if (h.configured && !h.configured.kaggle) {
+    $("kaggle_username").disabled = true;
+    $("kaggle_username").placeholder = "unavailable";
+    $("kaggle-note").hidden = false;
+  }
+}).catch(() => {});
+</script>
+</body>
+</html>

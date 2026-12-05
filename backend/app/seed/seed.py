@@ -1,7 +1,8 @@
-"""Load static app data (formerly frontend/data.js) into SQLite.
+"""Load static app data (seed/static.json, the same data as ui-preview/src/data/static.json) into SQLite.
 
 `assessments` were the canned analysis results; they are not served. Their `resources` become the
-learning-resource catalog the pipeline picks from, tagged with each assessment's niche.
+learning-resource catalog the pipeline picks from, and their `jobs` the demo postings (DATA_SOURCE=demo),
+both tagged with each assessment's niche.
 """
 
 import hashlib
@@ -38,6 +39,14 @@ def resource_catalog(data: dict[str, Any]) -> list[dict[str, Any]]:
     return catalog
 
 
+def demo_jobs(data: dict[str, Any]) -> list[dict[str, Any]]:
+    jobs = []
+    for assessment in data.get("assessments", {}).values():
+        for job in assessment.get("jobs", []):
+            jobs.append({**job, "niche": assessment["niche"]})
+    return jobs
+
+
 SEED_HASH_KEY = "_seed_hash"  # keys starting with "_" are internal and not served
 
 
@@ -51,4 +60,5 @@ def seed(db: Database, force: bool = False) -> None:
     for key in SERVED_KEYS:
         db.set_static(key, data[key])
     db.set_static("resources", resource_catalog(data))
+    db.set_static("demo_jobs", demo_jobs(data))
     db.set_static(SEED_HASH_KEY, digest)

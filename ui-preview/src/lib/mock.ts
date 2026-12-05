@@ -32,7 +32,7 @@ export const MOCK_STATIC: StaticData = {
   rewards: SEED.rewards,
 }
 
-// Mirrors STAGES in backend/app/pipeline.py.
+// Mirrors STAGES in backend/app/pipeline/pipeline.py.
 const STAGES: [string, string][] = [
   ["scrape", "Fetching your public profiles…"],
   ["understand", "Reading the job requirements…"],

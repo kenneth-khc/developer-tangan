@@ -127,8 +127,10 @@ class Page:
     warning: str | None
 
 
-async def fetch_page(query: str, client: httpx.AsyncClient, settings: Settings, next_token: str | None = None) -> Page:
-    """One SerpAPI search (= one unit of quota)."""
+async def fetch_page(
+    query: str, client: httpx.AsyncClient, settings: Settings, next_token: str | None = None, remote: bool = False
+) -> Page:
+    """One SerpAPI search (= one unit of quota). `remote`: work-from-home postings only."""
     params = {
         "engine": "google_jobs",
         "q": query,
@@ -139,6 +141,8 @@ async def fetch_page(query: str, client: httpx.AsyncClient, settings: Settings, 
     }
     if next_token:
         params["next_page_token"] = next_token
+    if remote:
+        params["ltype"] = "1"
     try:
         response = await client.get(ENDPOINT, params=params)
     except httpx.HTTPError as exc:
@@ -159,18 +163,18 @@ async def fetch_page(query: str, client: httpx.AsyncClient, settings: Settings, 
 
 
 async def search_jobs(
-    query: str, client: httpx.AsyncClient, db: Database, settings: Settings
+    query: str, client: httpx.AsyncClient, db: Database, settings: Settings, remote: bool = False
 ) -> tuple[list[dict], str | None]:
-    """Return (postings, warning) for an analysis. Cached per (query, location)."""
+    """Return (postings, warning) for an analysis. Cached per (query, location, remote)."""
     if not settings.serpapi_key:
-        return [], "Live jobs are off: set SERPAPI_KEY in backend/.env to see jobs that fit you."
-    key = f"{query.strip().lower()}|{settings.serpapi_location.lower()}"
+        return [], "Live jobs are off: the server has no SERPAPI_KEY, so no live postings could be fetched."
+    key = f"{query.strip().lower()}|{settings.serpapi_location.lower()}" + ("|remote" if remote else "")
     cached = db.get_job_cache(key, settings.job_cache_hours * 3600)
     if cached is not None:
         log.info("Job cache hit for %r", key)
         return cached, None
 
-    page = await fetch_page(query, client, settings)
+    page = await fetch_page(query, client, settings, remote=remote)
     if page.warning:
         return [], page.warning
     db.set_job_cache(key, page.postings)

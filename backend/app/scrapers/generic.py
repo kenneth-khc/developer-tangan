@@ -1,17 +1,36 @@
-"""Generic page scraper: httpx + trafilatura text extraction, with an optional Playwright fallback
-for JS-rendered pages (only when PLAYWRIGHT_ENABLED and the plain fetch yields almost no text).
-Used for CTFtime, itch.io, Credly, Devpost, job-posting URLs and anything unrecognised."""
+"""Generic page reader: CTFtime, itch.io, Credly, Devpost, personal sites, job-posting URLs and anything else
+without a dedicated parser. Fetching goes through WebsiteParser's SSRF-safe fetch (public IPs only, every
+redirect hop checked, 2 MB cap); trafilatura extracts the readable text.
 
-import logging
+A page gives two things: a Document for the RAG pipeline, and a SourceProfile (skills found by the taxonomy)
+for the rules fallback.
+"""
+
 import re
 
 import trafilatura
 
-from app.scrapers.base import Document, ScrapeContext, ScrapeError, clip, host_of
+from app.models import SourceProfile
+from app.parsers import ParserError
+from app.parsers.website import WebsiteParser, parse_html
+from app.scrapers.base import Document, ScrapeContext, ScrapeError, clip, host_of, host_matches
 
-log = logging.getLogger(__name__)
-MIN_TEXT_CHARS = 200
+MIN_TEXT_CHARS = 40
 TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
+
+GENERIC_NAMES = {
+    "ctftime.org": "CTFtime",
+    "itch.io": "itch.io",
+    "credly.com": "Credly",
+    "devpost.com": "Devpost",
+}
+# Third-party records count as proof, not as the user's own description of their work (see grounding.cap_claims)
+RECORD_KINDS = {"Credly": "credential", "CTFtime": "stats", "Devpost": "project-page", "itch.io": "project-page"}
+
+
+def source_name(url: str) -> str:
+    host = host_of(url)
+    return next((name for domain, name in GENERIC_NAMES.items() if host_matches(host, (domain,))), "Web")
 
 
 def extract(html: str) -> tuple[str, str]:
@@ -21,47 +40,27 @@ def extract(html: str) -> tuple[str, str]:
     return title, text
 
 
-async def render_with_browser(url: str, timeout_s: float) -> str:
+async def _get(url: str, ctx: ScrapeContext) -> tuple[str, str]:
+    if "://" not in url:
+        url = f"https://{url}"
     try:
-        from playwright.async_api import async_playwright
-    except ImportError as exc:
-        raise ScrapeError(
-            "page needs a browser to render; install with `uv sync --extra browser && "
-            "uv run playwright install chromium`"
-        ) from exc
-    async with async_playwright() as pw:
-        browser = await pw.chromium.launch(headless=True)
-        try:
-            page = await browser.new_page()
-            await page.goto(url, wait_until="networkidle", timeout=timeout_s * 1000)
-            return await page.content()
-        finally:
-            await browser.close()
+        return await WebsiteParser(ctx.client, ctx.check_url).fetch(url)
+    except ParserError as exc:
+        raise ScrapeError(str(exc)) from exc
 
 
 async def fetch_page(url: str, ctx: ScrapeContext) -> tuple[str, str]:
-    """Return (title, text) for a public web page."""
-    response = await ctx.client.get(url, follow_redirects=True)
-    if response.status_code in (401, 403, 429):
-        raise ScrapeError(f"{host_of(url)} refused the request (HTTP {response.status_code})")
-    response.raise_for_status()
-    title, text = extract(response.text)
-    if len(text) < MIN_TEXT_CHARS and ctx.settings.playwright_enabled:
-        log.info("Falling back to Playwright for %s", url)
-        title2, text2 = extract(await render_with_browser(url, ctx.settings.http_timeout * 2))
-        if len(text2) > len(text):
-            title, text = title2 or title, text2
-    return title, text
+    """(title, text) of a public web page, e.g. a job posting."""
+    _, html = await _get(url, ctx)
+    return extract(html)
 
 
-class GenericScraper:
-    def __init__(self, name: str = "Web"):
-        self.name = name
-        self.hosts: tuple[str, ...] = ()
-
-    async def fetch(self, url: str, ctx: ScrapeContext) -> list[Document]:
-        title, text = await fetch_page(url, ctx)
-        if len(text) < 40:
-            hint = "" if ctx.settings.playwright_enabled else " (it may need PLAYWRIGHT_ENABLED=true)"
-            raise ScrapeError(f"could not read any text from {url}{hint}")
-        return [Document(source=self.name, kind="page", url=url, title=title or host_of(url), text=clip(text))]
+async def read_page(url: str, ctx: ScrapeContext) -> tuple[Document, SourceProfile]:
+    final_url, html = await _get(url, ctx)
+    title, text = extract(html)
+    if len(text) < MIN_TEXT_CHARS:
+        raise ScrapeError(f"could not read any text from {url} (the page may need JavaScript)")
+    name = source_name(final_url)
+    doc = Document(source=name, kind=RECORD_KINDS.get(name, "page"), url=final_url,
+                   title=title or host_of(final_url), text=clip(text))
+    return doc, parse_html(html, final_url)

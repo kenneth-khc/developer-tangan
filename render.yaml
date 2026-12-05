@@ -1,0 +1,54 @@
+# Render Blueprint (New → Blueprint): the DeveloperTangan demo, as two free services.
+#   developer-tangan-api  backend (FastAPI): /api for the frontend, /v1 for programs
+#   developer-tangan-web  ui-preview (React + Vite), a static site that calls the API at VITE_API_BASE
+# After the first deploy, set CORS_ORIGINS on the API to the web URL and VITE_API_BASE on the web to the API URL
+# (both shown in the Render dashboard), then redeploy the web site so the URL is built in.
+# Free web services sleep after 15 min idle: open the API's /api/health a few minutes before a demo.
+services:
+  - type: web
+    name: developer-tangan-api
+    runtime: python
+    plan: free
+    rootDir: backend  # Python version from backend/.python-version
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --proxy-headers --forwarded-allow-ips='*'
+    healthCheckPath: /api/health
+    envVars:
+      - key: LLM_PROVIDERS  # free cloud models, tried in order; see backend/DEPLOY.md
+        value: groq,cloudflare,openrouter
+      - key: GROQ_API_KEY
+        sync: false
+      - key: CLOUDFLARE_API_TOKEN
+        sync: false
+      - key: CLOUDFLARE_ACCOUNT_ID
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: SERPAPI_KEY  # live jobs; without it the seeded demo postings are shown
+        sync: false
+      - key: DATA_SOURCE  # demo | live (jobs); empty: live when SERPAPI_KEY is set
+        value: demo
+      - key: GITHUB_TOKEN  # 60 → 5,000 GitHub requests/hour
+        sync: false
+      - key: KAGGLE_API_TOKEN
+        sync: false
+      - key: CORS_ORIGINS  # the web site's URL, e.g. https://developer-tangan-web.onrender.com
+        sync: false
+      - key: DB_PATH
+        value: /tmp/developer_tangan.db
+      - key: SESSION_TTL_HOURS
+        value: "6"
+
+  - type: web
+    name: developer-tangan-web
+    runtime: static
+    rootDir: ui-preview
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_BASE  # the API's URL, e.g. https://developer-tangan-api.onrender.com
+        sync: false

@@ -1,7 +1,7 @@
-"""SQLite temporary store.
+"""SQLite temporary store for the /api pipeline (ported from the old Ollama backend).
 
 Scraped documents, chunks and analysis runs are scoped to an analysis id and purged after
-SESSION_TTL_HOURS. Static app data (formerly frontend/data.js) and the SerpAPI cache live here too.
+SESSION_TTL_HOURS. Static app data (seed/static.json), the SerpAPI cache and the LLM cache live here too.
 Queries are tiny, so a single connection guarded by a lock is enough.
 """
 
@@ -29,7 +29,6 @@ CREATE TABLE IF NOT EXISTS chunks (
 );
 CREATE TABLE IF NOT EXISTS job_cache (key TEXT PRIMARY KEY, fetched_at REAL NOT NULL, payload TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS documents_session ON documents(session_id);
-CREATE TABLE IF NOT EXISTS market (id INTEGER PRIMARY KEY CHECK (id = 1), payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS llm_cache (key TEXT PRIMARY KEY, created_at REAL NOT NULL, payload TEXT NOT NULL);
 """
 
@@ -127,18 +126,6 @@ class Database:
             "INSERT OR REPLACE INTO job_cache (key, fetched_at, payload) VALUES (?, ?, ?)",
             (key, time.time(), json.dumps(payload)),
         )
-
-    def recent_job_cache(self, max_age_seconds: float) -> list[Any]:
-        rows = self.query("SELECT payload FROM job_cache WHERE fetched_at > ?", (time.time() - max_age_seconds,))
-        return [json.loads(row["payload"]) for row in rows]
-
-    # Explore-map market snapshot (latest only)
-    def get_market(self) -> dict | None:
-        rows = self.query("SELECT payload FROM market WHERE id = 1")
-        return json.loads(rows[0]["payload"]) if rows else None
-
-    def set_market(self, snapshot: dict) -> None:
-        self.execute("INSERT OR REPLACE INTO market (id, payload) VALUES (1, ?)", (json.dumps(snapshot),))
 
     # LLM response cache
     def get_llm_cache(self, key: str, max_age_seconds: float) -> Any:

@@ -13,7 +13,6 @@ __pycache__/
 .ruff_cache/
 
 # Temporary store (scraped data, job cache)
-backend/data/
 *.db
 *.db-journal
 

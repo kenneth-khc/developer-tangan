@@ -7,15 +7,18 @@ stays vanilla JS with no build step.
 ```bash
 cd ui-preview && npm install && npm run dev    # → http://localhost:5173
 # optional, for real analyses:
-cd backend && uv run uvicorn app.main:app --reload
+cd backend && .venv/bin/uvicorn app.main:app --reload   # see backend/README.md
 ```
 
 - **Backend optional.** Vite proxies `/api` to `localhost:8000`. If it doesn't answer, the page uses the bundled
   seed data (`src/data/static.json`, a copy of `backend/app/seed/static.json`) and says it's running offline.
   Platform logos are bundled in `public/assets/platforms/`.
+- **Hosted separately** (e.g. the Render static site in `render.yaml`): build with `VITE_API_BASE=<backend URL>`, and
+  set `CORS_ORIGINS` on the backend to this site's URL.
 - **Live API** in the top bar picks where analyses run. It's on by default when the backend answers, remembers your
   choice, and re-checks the backend when switched on. With it on, **Try an example** and **Analyze my fit** call
-  the backend (which needs Ollama). With it off, they run a sample analysis in the browser (`src/lib/mock.ts`): it
+  the backend (which uses free cloud models; see `backend/DEPLOY.md`). With it off, they run a sample
+  analysis in the browser (`src/lib/mock.ts`): it
   picks the seed assessment closest to the target job, keeps evidence only from the platforms you listed, and
   labels the result as sample data. Explore and Contribute don't follow the toggle yet.
 - **Explore** (`#explore`) has the same layout as `frontend/`: the Malaysia job map, the evidence behind its numbers, a

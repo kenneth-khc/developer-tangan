@@ -214,7 +214,7 @@ export default function App() {
             <AlertTitle>Running offline with sample data</AlertTitle>
             <AlertDescription>
               The backend isn't reachable, so analyses, events and rewards use built-in demo data. For live analyses, start it from{" "}
-              <code className="font-mono text-xs">backend/</code> with <code className="font-mono text-xs">uv run uvicorn app.main:app</code>,
+              <code className="font-mono text-xs">backend/</code> with <code className="font-mono text-xs">.venv/bin/uvicorn app.main:app</code>,
               then turn on Live API in the top bar.
             </AlertDescription>
           </Alert>
@@ -425,7 +425,7 @@ function Analyze({ data, live, events }: { data: StaticData; live: boolean; even
   function pickResume(file: File | undefined) {
     setError("")
     if (!file) return setResume(null)
-    if (!/\.(pdf|txt)$/i.test(file.name)) return setError("Your resume must be a PDF or .txt file.")
+    if (!/\.(pdf|docx|txt)$/i.test(file.name)) return setError("Your resume must be a PDF, DOCX or .txt file.")
     if (file.size > RESUME_MAX_BYTES) return setError("Your resume is over 5 MB. Export a smaller PDF and try again.")
     setResume(file)
   }
@@ -549,14 +549,14 @@ function Analyze({ data, live, events }: { data: StaticData; live: boolean; even
 
                 <Field
                   label={<>Resume <span className="font-normal text-muted-foreground">(optional)</span></>}
-                  hint="PDF or .txt up to 5 MB; its projects and repo links count as evidence."
+                  hint="PDF, DOCX or .txt up to 5 MB; its projects and repo links count as evidence."
                   htmlFor="resume"
                 >
                   <input
                     ref={fileInput}
                     id="resume"
                     type="file"
-                    accept=".pdf,.txt"
+                    accept=".pdf,.docx,.txt"
                     className="sr-only"
                     onChange={(e) => pickResume(e.target.files?.[0])}
                   />
