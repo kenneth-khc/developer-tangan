@@ -273,8 +273,10 @@ export function Explore({ data, events, live, active, notify }: {
                       ? supply.progress
                         ? `counting ${supply.progress.done}/${supply.progress.total}`
                         : "loading…"
-                      : supply?.refreshed_at
-                        ? `updated ${dayLabel(supply.refreshed_at)}`
+                      : supply?.github && !supply.github.complete
+                        ? `partial: ${Object.keys(supply.github.states).length}/${data.states.length} states, retrying hourly`
+                        : supply?.refreshed_at
+                          ? `updated ${dayLabel(supply.refreshed_at)}`
                         : supplyFeed.error ? "unavailable" : supply ? "no data yet" : "loading…"
                   }
                   busy={refreshing === "supply" || supply?.status === "refreshing"}
