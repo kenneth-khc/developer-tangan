@@ -30,6 +30,20 @@ export interface Place {
 const sum = (rows: Counts[], key: keyof Counts, nicheIndex: number) =>
   (nicheIndex >= 0 ? [rows[nicheIndex]] : rows).reduce((total, row) => total + row[key], 0)
 
+// Demand and Supply each sit in their own box, tinted like the map's demand (amber) and supply (teal) colours, so the
+// two halves of the evidence read as separate. In dark mode Demand is blue: the dark amber tint read as red.
+const PANEL = "grid content-start gap-3 overflow-hidden rounded-xl border px-4 pb-4"
+const PANEL_TONE = {
+  demand: "border-amber-200 dark:border-blue-900/70",
+  supply: "border-teal-200 dark:border-teal-900/70",
+}
+const PANEL_HEAD = "-mx-4 mb-1 flex items-center gap-2 border-b px-4 py-2.5 text-sm font-semibold"
+const PANEL_HEAD_TONE = {
+  demand: "border-amber-200 bg-amber-50 dark:border-blue-900/70 dark:bg-blue-950/40",
+  supply: "border-teal-200 bg-teal-50 dark:border-teal-900/70 dark:bg-teal-950/40",
+}
+const PANEL_DOT = { demand: "bg-amber-500 dark:bg-blue-400", supply: "bg-teal-500" }
+
 export function SampleEvidence({ data, events, place, rows, previous, period, nicheIndex, onEvent }: {
   data: StaticData
   events: EventItem[]
@@ -58,9 +72,12 @@ export function SampleEvidence({ data, events, place, rows, previous, period, ni
   const maxSupply = Math.max(1, ...supplyRows.map(({ now }) => now))
 
   return (
-    <div className="grid gap-8 md:grid-cols-2">
-      <section className="grid content-start gap-3">
-        <h4 className="text-sm font-semibold">Demand · job openings</h4>
+    <div className="grid items-start gap-4 md:grid-cols-2">
+      <section className={cn(PANEL, PANEL_TONE.demand)}>
+        <h4 className={cn(PANEL_HEAD, PANEL_HEAD_TONE.demand)}>
+          <span aria-hidden className={cn("size-2 rounded-full", PANEL_DOT.demand)} />
+          Demand <span className="font-normal text-muted-foreground">· job openings</span>
+        </h4>
         <Stats>
           <Stat value={openings} label="open roles" />
           <Stat text={change(openings, previous && sum(previous, "demand", nicheIndex))} label={vs} />
@@ -86,8 +103,11 @@ export function SampleEvidence({ data, events, place, rows, previous, period, ni
         <Muted>Illustrative postings sized to the region's openings.</Muted>
       </section>
 
-      <section className="grid content-start gap-3">
-        <h4 className="text-sm font-semibold">Supply · talent and activity</h4>
+      <section className={cn(PANEL, PANEL_TONE.supply)}>
+        <h4 className={cn(PANEL_HEAD, PANEL_HEAD_TONE.supply)}>
+          <span aria-hidden className={cn("size-2 rounded-full", PANEL_DOT.supply)} />
+          Supply <span className="font-normal text-muted-foreground">· talent and activity</span>
+        </h4>
         <Stats>
           <Stat value={profiles} label="profiles" />
           <Stat value={submissions} label="profile submissions this quarter" />
@@ -123,10 +143,13 @@ export interface LiveSupply {
   developers: number | null
   /** Developers in the selected niche (null: not measurable on GitHub, or no data). */
   nicheDevelopers: number | null
-  /** OpenDOSM employed workforce: the region's latest figure, its label, and a 12-quarter series (state/national). */
+  /** OpenDOSM employed workforce: the region's figure for the timeline's quarter, its label, and a 12-quarter series
+   * (state/national). */
   workforce: number | null
   workforceLabel: string
   series: { quarters: string[]; values: (number | null)[]; label: string } | null
+  /** The timeline's quarter, an index into series.quarters. */
+  quarter: number
 }
 
 export function LiveEvidence({ data, events, place, nicheIndex, postings, demandOn, supply, onEvent }: {
@@ -142,9 +165,12 @@ export function LiveEvidence({ data, events, place, nicheIndex, postings, demand
 }) {
   const niche = nicheIndex >= 0 ? data.niches[nicheIndex].name : null
   return (
-    <div className="grid gap-8 md:grid-cols-2">
-      <section className="grid content-start gap-3">
-        <h4 className="text-sm font-semibold">Demand · live job postings</h4>
+    <div className="grid items-start gap-4 md:grid-cols-2">
+      <section className={cn(PANEL, PANEL_TONE.demand)}>
+        <h4 className={cn(PANEL_HEAD, PANEL_HEAD_TONE.demand)}>
+          <span aria-hidden className={cn("size-2 rounded-full", PANEL_DOT.demand)} />
+          Demand <span className="font-normal text-muted-foreground">· live job postings</span>
+        </h4>
         {demandOn ? (
           <LivePostings postings={postings} niche={niche} place={place} />
         ) : (
@@ -153,8 +179,11 @@ export function LiveEvidence({ data, events, place, nicheIndex, postings, demand
         <RegionEvents events={events} place={place} niche={niche} onEvent={onEvent} />
         <RegionInstitutions institutions={data.institutions} place={place} niche={niche} />
       </section>
-      <section className="grid content-start gap-3">
-        <h4 className="text-sm font-semibold">Supply · developers and workforce</h4>
+      <section className={cn(PANEL, PANEL_TONE.supply)}>
+        <h4 className={cn(PANEL_HEAD, PANEL_HEAD_TONE.supply)}>
+          <span aria-hidden className={cn("size-2 rounded-full", PANEL_DOT.supply)} />
+          Supply <span className="font-normal text-muted-foreground">· developers and workforce</span>
+        </h4>
         <SupplyEvidence supply={supply} niche={niche} place={place} />
       </section>
     </div>
@@ -220,8 +249,8 @@ function SupplyEvidence({ supply, niche, place }: { supply: LiveSupply; niche: s
   const ictShare = ict?.info_comm_employees && ict.formal_employees ? (ict.info_comm_employees / ict.formal_employees) * 100 : null
   const values = supply.series?.values.filter((v): v is number => v != null) ?? []
   const first = values[0]
-  const last = values.at(-1)
-  const yearAgo = supply.series ? supply.series.values.at(-5) : null
+  const last = supply.series?.values[supply.quarter] ?? null
+  const yearAgo = supply.series && supply.quarter >= 4 ? supply.series.values[supply.quarter - 4] : null
 
   return (
     <>
@@ -253,9 +282,11 @@ function SupplyEvidence({ supply, niche, place }: { supply: LiveSupply; niche: s
       {supply.series && values.length > 1 && (
         <>
           <Label icon={<Building2 className="size-3.5" />}>Employed workforce · {supply.series.label}</Label>
-          <WorkforceChart quarters={supply.series.quarters} values={supply.series.values} />
+          <WorkforceChart quarters={supply.series.quarters} values={supply.series.values} current={supply.quarter} />
           <Muted>
-            {supply.series.quarters[0]} → {supply.series.quarters.at(-1)}: {first?.toLocaleString()} → {last?.toLocaleString()} employed
+            {supply.quarter > 0
+              ? `${supply.series.quarters[0]} → ${supply.series.quarters[supply.quarter]}: ${first?.toLocaleString()} → ${last?.toLocaleString() ?? "—"} employed`
+              : `${supply.series.quarters[0]}: ${last?.toLocaleString() ?? "—"} employed`}
             {yearAgo && last ? ` (${last >= yearAgo ? "+" : "−"}${Math.abs(((last - yearAgo) / yearAgo) * 100).toFixed(1)}% in a year)` : ""}.
             {place.district && ` Quarterly figures are for ${place.state}; the district figure is ${workforce?.district_year}.`}
           </Muted>
@@ -285,7 +316,7 @@ function SupplyEvidence({ supply, niche, place }: { supply: LiveSupply; niche: s
 const monthLabel = (month: string | null | undefined) =>
   month ? new Date(`${month}-15`).toLocaleDateString("en-MY", { month: "long", year: "numeric" }) : "latest month"
 
-function WorkforceChart({ quarters, values }: { quarters: string[]; values: (number | null)[] }) {
+function WorkforceChart({ quarters, values, current }: { quarters: string[]; values: (number | null)[]; current: number }) {
   const present = values.filter((v): v is number => v != null)
   const min = Math.min(...present)
   const max = Math.max(...present)
@@ -297,7 +328,7 @@ function WorkforceChart({ quarters, values }: { quarters: string[]; values: (num
           <span
             key={quarters[index]}
             title={`${quarters[index]}: ${value?.toLocaleString() ?? "no data"}`}
-            className={cn("flex-1 rounded-t-sm bg-teal-500/70 dark:bg-teal-400/60", index === values.length - 1 && "bg-teal-500 dark:bg-teal-400")}
+            className={cn("flex-1 rounded-t-sm bg-teal-500/70 dark:bg-teal-400/60", index === current && "bg-teal-500 ring-2 ring-teal-500/40 dark:bg-teal-400")}
             style={{ height: value == null || max === floor ? "2px" : `${Math.max(4, ((value - floor) / (max - floor)) * 100)}%` }}
           />
         ))}

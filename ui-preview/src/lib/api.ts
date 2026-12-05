@@ -200,24 +200,28 @@ async function json<T>(response: Response): Promise<T> {
   return body as T
 }
 
+// Where the backend is. Unset in development: Vite proxies /api to localhost:8000. A separately hosted build
+// (e.g. a static site) sets VITE_API_BASE to the backend's URL at build time; the backend allows it via CORS_ORIGINS.
+const API_BASE = (import.meta.env.VITE_API_BASE ?? "").replace(/\/+$/, "")
+
 export const api = {
   // A short timeout: when nothing (or another app) answers on :8000 the page falls back to bundled data.
   async getStatic(): Promise<StaticData> {
-    const data = await fetch("/api/static", { signal: AbortSignal.timeout(3000) }).then((r) => json<StaticData>(r))
+    const data = await fetch(`${API_BASE}/api/static`, { signal: AbortSignal.timeout(3000) }).then((r) => json<StaticData>(r))
     if (!Array.isArray(data.platforms)) throw new Error("Not the DeveloperTangan backend.")
     return data
   },
-  getMarket: () => fetch("/api/market").then((r) => json<MarketStatus>(r)),
+  getMarket: () => fetch(`${API_BASE}/api/market`).then((r) => json<MarketStatus>(r)),
   /** Forces a refresh (12 SerpAPI searches); the backend allows one an hour and answers 429 otherwise. */
-  refreshMarket: () => fetch("/api/market/refresh", { method: "POST" }).then((r) => json<unknown>(r)),
-  getSupply: () => fetch("/api/supply").then((r) => json<SupplyStatus>(r)),
+  refreshMarket: () => fetch(`${API_BASE}/api/market/refresh`, { method: "POST" }).then((r) => json<unknown>(r)),
+  getSupply: () => fetch(`${API_BASE}/api/supply`).then((r) => json<SupplyStatus>(r)),
   /** GitHub search is paced (10-30 queries/min), so a refresh runs for minutes; at most one an hour. */
-  refreshSupply: () => fetch("/api/supply/refresh", { method: "POST" }).then((r) => json<unknown>(r)),
+  refreshSupply: () => fetch(`${API_BASE}/api/supply/refresh`, { method: "POST" }).then((r) => json<unknown>(r)),
   startAnalysis: (form: FormData) =>
-    fetch("/api/analyze", { method: "POST", body: form }).then((r) => json<{ id: string }>(r)),
+    fetch(`${API_BASE}/api/analyze`, { method: "POST", body: form }).then((r) => json<{ id: string }>(r)),
   async pollAnalysis(id: string, onProgress: (status: AnalysisStatus) => void): Promise<AnalysisStatus> {
     for (;;) {
-      const status = await fetch(`/api/analyze/${id}`).then((r) => json<AnalysisStatus>(r))
+      const status = await fetch(`${API_BASE}/api/analyze/${id}`).then((r) => json<AnalysisStatus>(r))
       onProgress(status)
       if (status.status === "done") return status
       if (status.status === "error") throw new Error(status.error || "The analysis failed.")

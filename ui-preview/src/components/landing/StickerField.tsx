@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react"
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react"
 import { cn } from "@/lib/utils"
 import { STICKERS, TILE } from "./stickers"
 
@@ -11,6 +11,41 @@ const TILE_PX = 998
 const MARGIN = 24
 /** Minimum gap kept between a nudged sticker and its neighbours. */
 const GAP = 8
+/** The avoided element counts as settled once it has stayed put this long (longer than the logo waits before its
+    entrance animation starts, so that pause is not mistaken for the end)... */
+const STILL_MS = 300
+/** ...or after this long at most, whatever it is doing. */
+const SETTLE_MAX_MS = 1500
+
+/** Every sticker image, decoded before the pattern shows, so it appears whole instead of one sticker at a time. */
+const decoded = Promise.all(
+  [...new Set(STICKERS.map((s) => s.src))].map((src) => {
+    const img = new Image()
+    img.src = src
+    return img.decode().catch(() => {})
+  }),
+)
+
+const sameRect = (a: DOMRect | null, b: DOMRect | null) =>
+  !!a && !!b && Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 && Math.abs(a.width - b.width) < 0.5 && Math.abs(a.height - b.height) < 0.5
+
+/** Resolves once `avoid()` gives the same box for STILL_MS (or SETTLE_MAX_MS has passed). */
+function settled(avoid: () => DOMRect | null, alive: () => boolean) {
+  return new Promise<void>((resolve) => {
+    const start = performance.now()
+    let last: DOMRect | null = null
+    let stillSince = start
+    const tick = (now: number) => {
+      if (!alive()) return resolve()
+      const rect = avoid()
+      if (!sameRect(rect, last)) stillSince = now
+      last = rect
+      if ((rect && now - stillSince >= STILL_MS) || now - start >= SETTLE_MAX_MS) return resolve()
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  })
+}
 
 /** A stable 0–1 number per sticker, so each one keeps its own rhythm across renders. */
 const seeded = (key: string, salt: number) => {
@@ -26,12 +61,17 @@ const overlaps = (a: Box, b: Box, pad = 0) =>
  * The landing pattern, rendered sticker by sticker in the same repeating layout as the original pattern. Stickers that come
  * within MARGIN of `avoid()` (the logo's artwork, in viewport coordinates) slide straight outward, just far enough;
  * every other sticker stays exactly where the pattern puts it.
+ *
+ * To avoid any snapping, the pattern is laid out once, after its images are decoded and the avoided element has
+ * stopped moving (the logo fades and slides in), and then fades in. Later re-layouts (resizing) glide the nudged
+ * stickers to their new spots.
  */
 export function StickerField({
   avoid,
   tileWidth = TILE_PX,
   pulse = false,
   className,
+  style,
 }: {
   avoid?: () => DOMRect | null
   /** on-screen width of one repeat of the pattern, in css px */
@@ -39,10 +79,12 @@ export function StickerField({
   /** each sticker gently swells and fades on its own rhythms (off for people who prefer reduced motion) */
   pulse?: boolean
   className?: string
+  style?: CSSProperties
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const avoidRef = useRef(avoid)
   const [placed, setPlaced] = useState<Placed[]>([])
+  const [shown, setShown] = useState(false)
 
   useLayoutEffect(() => {
     avoidRef.current = avoid
@@ -52,26 +94,35 @@ export function StickerField({
     const field = ref.current
     if (!field) return
     let frame = 0
+    let alive = true
+    let ready = false
+    const place = () => setPlaced(arrange(field, avoidRef.current?.() ?? null, tileWidth))
     const layout = () => {
+      if (!ready) return // nothing on screen yet: the first layout happens once everything has settled
       cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(() => setPlaced(arrange(field, avoidRef.current?.() ?? null, tileWidth)))
+      frame = requestAnimationFrame(place)
     }
-    layout()
-    // the logo fades/slides in (BlurFade), so measure again once it has settled
-    const settle = setTimeout(layout, 900)
+    const avoidNow = () => avoidRef.current?.() ?? null
+    Promise.all([decoded, avoidRef.current ? settled(avoidNow, () => alive) : null]).then(() => {
+      if (!alive) return
+      ready = true
+      place()
+      setShown(true)
+    })
     const observer = new ResizeObserver(layout)
     observer.observe(field)
     window.addEventListener("resize", layout)
     return () => {
+      alive = false
       cancelAnimationFrame(frame)
-      clearTimeout(settle)
       observer.disconnect()
       window.removeEventListener("resize", layout)
     }
   }, [tileWidth])
 
   return (
-    <div ref={ref} aria-hidden className={cn("pointer-events-none overflow-hidden select-none", className)}>
+    <div ref={ref} aria-hidden style={style} className={cn("pointer-events-none overflow-hidden select-none", className)}>
+      <div className={cn("absolute inset-0 transition-opacity duration-700 ease-out", shown ? "opacity-100" : "opacity-0")}>
       {placed.map((s) => (
         <img
           key={s.key}
@@ -79,7 +130,10 @@ export function StickerField({
           alt=""
           draggable={false}
           decoding="async"
-          className={cn("absolute max-w-none", pulse && "motion-safe:animate-sticker-pulse")}
+          className={cn(
+            "absolute max-w-none motion-safe:transition-[left,top] motion-safe:duration-500 motion-safe:ease-out",
+            pulse && "motion-safe:animate-sticker-pulse",
+          )}
           style={{
             left: s.x,
             top: s.y,
@@ -94,6 +148,7 @@ export function StickerField({
           }}
         />
       ))}
+      </div>
     </div>
   )
 }

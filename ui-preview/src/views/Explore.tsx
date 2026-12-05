@@ -1,14 +1,14 @@
-// Explore: the Malaysia job map, the evidence behind its numbers, a list view of the same figures, and the community
-// directory. Same layout as frontend/ (map card → evidence → directory). The figures follow the Live API toggle:
+// Explore: the Malaysia job map (with a state and district search), and the evidence behind its numbers. Same layout as
+// frontend/ (map card → evidence); the community directory has its own page (views/Community.tsx). The figures follow the Live API toggle:
 // live = demand counted from real postings (GET /api/market); off or offline = the illustrative sample from frontend/.
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react"
-import { CalendarDays, Info, Maximize2, Minimize2, Minus, Pause, Play, Plus, RefreshCw, RotateCcw, Search, Users } from "lucide-react"
+import { Fragment, useEffect, useMemo, useRef, useState, type RefObject } from "react"
+import { ArrowUp, ChevronLeft, Info, Maximize2, Minimize2, Minus, Pause, Play, Plus, RefreshCw, RotateCcw, Search, X } from "lucide-react"
 
-import { api, type Community, type EventItem, type MarketStatus, type StaticData, type SupplyStatus } from "@/lib/api"
+import { api, type EventItem, type MarketStatus, type StaticData, type SupplyStatus } from "@/lib/api"
 import { dateLabel, today } from "@/lib/format"
 import { LIVE_LABELS, SAMPLE_LABELS, exploreComposition, exploreFormat, exploreHex, exploreMetricValue, exploreNicheColors, exploreRow, exploreScales, exploreSigned, exploreStacked, type Metric } from "@/lib/explore-map/helpers"
 import { prepareExploreGeometry, type ExploreGeometry, type ExploreScene } from "@/lib/explore-map/scene"
-import { LATEST_PERIOD, allocateSampleDistricts, districtWorkforce, explorePeriods, liveRows, postingsFor, sampleHistory, totalDevelopers } from "@/lib/explore-data"
+import { LATEST_PERIOD, allocateSampleDistricts, districtWorkforce, explorePeriods, liveRows, postingsFor, sampleHistory, shareRows, totalDevelopers } from "@/lib/explore-data"
 import { cn } from "@/lib/utils"
 import { ExploreMap } from "@/components/explore/ExploreMap"
 import { LiveEvidence, SampleEvidence, Swatch, type LiveSupply, type Place } from "@/components/explore/Evidence"
@@ -26,7 +26,7 @@ import { BlurFade } from "@/components/ui/blur-fade"
 
 type Detail = { title: string; meta: string; body: string; chips: string[] }
 const POLL_MS = 4000
-const LIVE_METRICS: Metric[] = ["supply", "demand", "ratio"]
+const LIVE_METRICS: Metric[] = ["supply", "demand", "gap"]
 const dayLabel = (seconds: number) => new Date(seconds * 1000).toLocaleDateString("en-MY", { day: "numeric", month: "short" })
 
 /** Loads a backend feed while `enabled`, and polls it while the backend reports it's refreshing. */
@@ -105,6 +105,7 @@ export function Explore({ data, events, live, active, notify }: {
   const demandOn = !!market && market.status !== "disabled" && !marketFeed.error
   const supplyOn = !!supply && supply.status !== "empty" && !supplyFeed.error
   const pending = (!market && !marketFeed.error) || (!supply && !supplyFeed.error)
+  const workforce = supplyOn ? supply!.workforce : null
   const mode: "live" | "sample" = live && (demandOn || supplyOn || pending) ? "live" : "sample"
   const postings = useMemo(() => (mode === "live" && demandOn ? market?.postings ?? [] : []), [mode, demandOn, market])
   const labels = mode === "live" ? LIVE_LABELS : SAMPLE_LABELS
@@ -114,13 +115,15 @@ export function Explore({ data, events, live, active, notify }: {
   )
 
   // ---- Figures ----
+  // Timeline: sample mode only (12 illustrative quarters). Live figures are today's snapshot (GitHub and job postings
+  // have no history), so live mode has no timeline.
   const [period, setPeriod] = useState(LATEST_PERIOD)
   const [playing, setPlaying] = useState(false)
   const [selected, setSelected] = useState("all")
   const [niche, setNiche] = useState("all")
   const [sampleMetric, setSampleMetric] = useState<Metric>("gap")
   const [liveMetric, setLiveMetric] = useState<Metric>("supply")
-  const liveAvailable: Record<Metric, boolean> = { supply: supplyOn || pending, demand: demandOn || pending, gap: false, ratio: (supplyOn && demandOn) || pending }
+  const liveAvailable: Record<Metric, boolean> = { supply: supplyOn || pending, demand: demandOn || pending, gap: (supplyOn && demandOn) || pending }
   const metric: Metric =
     mode === "sample" ? sampleMetric : liveAvailable[liveMetric] ? liveMetric : LIVE_METRICS.find((m) => liveAvailable[m]) ?? "supply"
   const setMetric = (value: Metric) => (mode === "sample" ? setSampleMetric(value) : setLiveMetric(value))
@@ -136,26 +139,25 @@ export function Explore({ data, events, live, active, notify }: {
     return { rows, history: [rows] }
   }, [postings, supplyOn, supply, niches, data.states, geometry])
   const rows = mode === "live" ? liveFigures.rows : sample[period]
-  const history = mode === "live" ? liveFigures.history : sample
   const counts = rows.get(selected) ?? rows.get("all")!
   const previous = mode === "sample" && period > 0 ? sample[period - 1].get(selected) ?? null : null
+  // What the map, key and list draw: live gap compares shares of Malaysia's totals, not raw counts in different units.
+  const liveGap = useMemo(() => shareRows(liveFigures.rows, unmeasured, nicheIndex), [liveFigures.rows, unmeasured, nicheIndex])
+  const mapRows = mode === "live" && metric === "gap" ? liveGap : rows
+  const mapHistory = mode === "live" ? [mapRows] : sample
+  const mapCounts = mapRows.get(selected) ?? mapRows.get("all")!
 
   useEffect(() => {
-    if (!playing) return
-    const timer = setInterval(() => {
-      setPeriod((p) => {
-        if (p >= LATEST_PERIOD) {
-          setPlaying(false)
-          return p
-        }
-        return p + 1
-      })
+    if (!playing || period >= LATEST_PERIOD) return
+    const timer = setTimeout(() => {
+      setPeriod(period + 1)
+      if (period + 1 >= LATEST_PERIOD) setPlaying(false)
     }, 900)
-    return () => clearInterval(timer)
-  }, [playing])
+    return () => clearTimeout(timer)
+  }, [playing, period])
   function togglePlay() {
     if (playing) return setPlaying(false)
-    if (period === LATEST_PERIOD) setPeriod(0)
+    if (period >= LATEST_PERIOD) setPeriod(0)
     setPlaying(true)
   }
 
@@ -181,19 +183,16 @@ export function Explore({ data, events, live, active, notify }: {
   const card = useRef<HTMLDivElement>(null)
   const fullscreen = useFullscreen(card)
 
-  // ---- Directory dialog ----
+  // ---- Event dialog ----
   const [detail, setDetail] = useState<Detail | null>(null)
   const showEvent = (event: EventItem) =>
     setDetail({ title: event.title, meta: `${event.type} · ${dateLabel(event.date)} · ${event.state}`, body: event.description, chips: [event.niche, event.price || "Free"] })
-  const showCommunity = (community: Community) =>
-    setDetail({ title: community.title, meta: `${community.platform} · ${community.location}`, body: community.description, chips: [community.niche] })
 
   const total = (key: "demand" | "supply") => (nicheIndex >= 0 ? counts[nicheIndex][key] : counts.reduce((sum, row) => sum + row[key], 0))
   const unplaced = mode === "live" ? postings.filter((p) => p.niche && !p.state).length : 0
   const nicheUnmeasured = nicheIndex >= 0 && unmeasured.has(nicheIndex)
 
   // Live supply for the selected region: developers (all languages), the niche's developers, OpenDOSM workforce.
-  const workforce = supplyOn ? supply!.workforce : null
   const districtEmployed = useMemo(() => districtWorkforce(geometry, workforce), [geometry, workforce])
   const liveSupply: LiveSupply = (() => {
     const series = workforce
@@ -212,30 +211,27 @@ export function Explore({ data, events, live, active, notify }: {
       workforce: employed,
       workforceLabel: `employed workforce${when ? `, ${when}` : ""} (OpenDOSM)`,
       series,
+      quarter: (series?.quarters.length ?? 1) - 1,
     }
   })()
-  const ratioValue = exploreMetricValue(exploreRow(counts, nicheIndex), "ratio")
+  // Live gap for the panel, from totals: the region's share of Malaysia's postings minus its share of its developers.
+  const shareGap = (() => {
+    const region = exploreRow(counts, nicheIndex)
+    const national = exploreRow(rows.get("all")!, nicheIndex)
+    return national.demand > 0 && national.supply > 0
+      ? Math.round((region.demand / national.demand - region.supply / national.supply) * 1000) / 10
+      : null
+  })()
 
   return (
     <div className="grid gap-6">
-      {live && mode === "sample" && (
-        <Alert>
-          <Info />
-          <AlertTitle>Showing sample figures</AlertTitle>
-          <AlertDescription>
-            Live data couldn't load
-            {marketFeed.error || supplyFeed.error ? ` (${[marketFeed.error, supplyFeed.error].filter(Boolean).join("; ")})` : ""}. The map uses
-            illustrative supply and demand until it's available.
-          </AlertDescription>
-        </Alert>
-      )}
       {mode === "live" && market && !demandOn && (
         <Alert>
           <Info />
           <AlertTitle>Live demand is off</AlertTitle>
           <AlertDescription>
-            {market.message || marketFeed.error} Supply (GitHub developers and OpenDOSM workforce) is still live; Demand and Postings per 1k devs need
-            job postings.
+            {market.message || marketFeed.error} Supply (GitHub developers and OpenDOSM workforce) is still live; Demand and Gap need job
+            postings.
           </AlertDescription>
         </Alert>
       )}
@@ -246,9 +242,6 @@ export function Explore({ data, events, live, active, notify }: {
           className={cn("explore-map gap-4", fullscreen.on && "is-fullscreen", fullscreen.expanded && "is-expanded")}
         >
           <CardHeader className="explore-map-head">
-            <p className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
-              Malaysia · {scene?.kind === "2d" ? "2D" : "3D"} map · {mode === "live" ? "Live data" : "Sample figures"}
-            </p>
             <CardTitle className="text-lg">{mode === "live" ? "Developers & job demand by region" : "Supply & demand by region"}</CardTitle>
             <CardDescription className="explore-map-hint">
               {scene?.kind === "2d"
@@ -258,6 +251,7 @@ export function Explore({ data, events, live, active, notify }: {
           </CardHeader>
 
           <div className="explore-map-tools flex flex-wrap items-center gap-2 px-4">
+            <RegionSearch geometry={geometry} states={data.states} rows={mapRows} metric={metric} nicheIndex={nicheIndex} selected={selected} onSelect={setSelected} />
             <div className="flex items-center gap-1.5" role="group" aria-label="Map controls">
               <Button variant="outline" size="icon-sm" aria-label="Zoom out" disabled={!scene} onClick={() => scene?.zoom(-1)}><Minus /></Button>
               <Button variant="outline" size="icon-sm" aria-label="Zoom in" disabled={!scene} onClick={() => scene?.zoom(1)}><Plus /></Button>
@@ -305,8 +299,8 @@ export function Explore({ data, events, live, active, notify }: {
               niches={niches}
               labels={labels}
               unmeasured={unmeasured}
-              rows={rows}
-              history={history}
+              rows={mapRows}
+              history={mapHistory}
               selected={selected}
               metric={metric}
               nicheIndex={nicheIndex}
@@ -356,7 +350,7 @@ export function Explore({ data, events, live, active, notify }: {
             </ExploreMap>
           </div>
 
-          <MapKey niches={niches} counts={counts} metric={metric} nicheIndex={nicheIndex} unmeasured={unmeasured} />
+          <MapKey niches={niches} counts={mapCounts} metric={metric} nicheIndex={nicheIndex} unmeasured={unmeasured} />
 
           <div
             className={cn(
@@ -379,11 +373,7 @@ export function Explore({ data, events, live, active, notify }: {
                 <TabsList aria-label="Map metric" className="w-full">
                   <TabsTrigger value="supply" disabled={mode === "live" && !liveAvailable.supply}>Supply</TabsTrigger>
                   <TabsTrigger value="demand" disabled={mode === "live" && !liveAvailable.demand}>Demand</TabsTrigger>
-                  {mode === "sample" ? (
-                    <TabsTrigger value="gap">Gap</TabsTrigger>
-                  ) : (
-                    <TabsTrigger value="ratio" disabled={!liveAvailable.ratio}>Per dev</TabsTrigger>
-                  )}
+                  <TabsTrigger value="gap" disabled={mode === "live" && !liveAvailable.gap}>Gap</TabsTrigger>
                 </TabsList>
               </Tabs>
               {mode === "live" && (
@@ -392,8 +382,7 @@ export function Explore({ data, events, live, active, notify }: {
                     {
                       supply: "GitHub profiles that list a location here, by main language. Cybersecurity has no language signal, so it isn't counted.",
                       demand: "Live Google Jobs postings for each niche, placed by their location.",
-                      ratio: "Live postings per 1,000 GitHub developers in the same niches: higher means more openings for each developer.",
-                      gap: "",
+                      gap: "Each region's share of Malaysia's live postings minus its share of Malaysia's GitHub developers, in percentage points. Above 0: more openings than its developer base would suggest.",
                     }[metric]
                   }
                 </p>
@@ -421,7 +410,7 @@ export function Explore({ data, events, live, active, notify }: {
                     }
                   />
                   <Fact label="Live postings" value={demandOn ? total("demand").toLocaleString() : "—"} />
-                  <Fact label="Postings per 1k devs" value={demandOn && supplyOn && !nicheUnmeasured ? ratioValue.toLocaleString() : "—"} />
+                  <Fact label="Gap (share of postings − share of developers)" value={demandOn && supplyOn && !nicheUnmeasured && shareGap != null ? `${exploreSigned(shareGap)} pts` : "—"} />
                   <Fact label="Employed workforce (OpenDOSM)" value={liveSupply.workforce?.toLocaleString() ?? "—"} />
                 </dl>
               )}
@@ -430,7 +419,7 @@ export function Explore({ data, events, live, active, notify }: {
                 <p className="pt-1 text-xs text-muted-foreground">{unplaced === 1 ? "1 posting only says" : `${unplaced} postings only say`} "Malaysia" or {unplaced === 1 ? "is" : "are"} remote: counted here, but on no state.</p>
               )}
             </div>
-            {exploreStacked(nicheIndex, metric) && <Composition niches={niches} counts={counts} metric={metric} labels={labels} unmeasured={unmeasured} />}
+            {exploreStacked(nicheIndex, metric) && <Composition niches={niches} counts={mapCounts} metric={metric} labels={labels} unmeasured={unmeasured} />}
           </div>
 
           <p className="explore-map-credit px-4 text-[11px] text-muted-foreground">
@@ -476,10 +465,6 @@ export function Explore({ data, events, live, active, notify }: {
           </CardContent>
         </Card>
       </BlurFade>
-
-      <RegionList geometry={geometry} states={data.states} rows={rows} metric={metric} labels={labels} nicheIndex={nicheIndex} selected={selected} onSelect={setSelected} />
-
-      <Directory data={data} events={publicEvents} onEvent={showEvent} onCommunity={showCommunity} />
 
       <Dialog open={!!detail} onOpenChange={(open) => !open && setDetail(null)}>
         <DialogContent className="gap-4 p-6 sm:max-w-lg">
@@ -545,7 +530,6 @@ function MapKey({ niches, counts, metric, nicheIndex, unmeasured }: {
         <>
           {exploreScales[metric].map(([label, color]) => chip(label, color))}
           {metric !== "demand" && nicheIndex >= 0 && unmeasured.has(nicheIndex) && <span>GitHub can't measure this niche, so the map shows no developers.</span>}
-          {metric === "ratio" && nicheIndex < 0 && unmeasured.size > 0 && <span>All niches leaves out Cybersecurity, which has no developer count.</span>}
         </>
       ) : (
         <>
@@ -609,19 +593,23 @@ const Fact = ({ label, value }: { label: string; value: string }) => (
   </div>
 )
 
-// The same figures as the map, as a searchable list. Stays usable when the map can't load (no WebGL falls back to
-// 2D; a failed load points here).
-function RegionList({ geometry, states, rows, metric, labels, nicheIndex, selected, onSelect }: {
+// Find a state or district: a search box over the map with ranked suggestions (states while empty, states and
+// districts once you type). Picking one selects it, as clicking it on the map does. It works without the map too, so
+// it's where a failed map load points.
+function RegionSearch({ geometry, states, rows, metric, nicheIndex, selected, onSelect }: {
   geometry: ExploreGeometry | null
   states: string[]
   rows: Map<string, { demand: number; supply: number }[]>
   metric: Metric
-  labels: Record<Metric, string>
   nicheIndex: number
   selected: string
   onSelect: (id: string) => void
 }) {
   const [query, setQuery] = useState("")
+  const [open, setOpen] = useState(false)
+  const [active, setActive] = useState(0)
+  // "All states" in the district list switches back to the states without changing the selection
+  const [statesView, setStatesView] = useState(false)
   const value = (id: string) => {
     const counts = rows.get(id)
     if (!counts) return 0
@@ -630,156 +618,167 @@ function RegionList({ geometry, states, rows, metric, labels, nicheIndex, select
       : exploreMetricValue(exploreRow(counts, nicheIndex), metric)
   }
   const needle = query.trim().toLowerCase()
-  const regions = [
-    ...states.map((state) => ({ id: state, name: state, parent: "" })),
-    ...(needle && geometry ? [...geometry.districts.values()].map((d) => ({ id: d.id, name: d.name, parent: d.state })) : []),
-  ]
-    .filter((region) => !needle || region.name.toLowerCase().includes(needle))
+  const districts = geometry ? [...geometry.districts.values()] : []
+  const selectedDistrict = geometry?.districts.get(selected)
+  const selectedName = selected === "all" ? "" : selectedDistrict?.name ?? selected
+  // With a state (or one of its districts) selected and nothing typed, suggest that state's districts; otherwise the
+  // states, and states and districts once you type.
+  const focusState = selected === "all" ? null : selectedDistrict?.state ?? (states.includes(selected) ? selected : null)
+  const stateDistricts = focusState ? districts.filter((d) => d.state === focusState) : []
+  const browsing = !needle && stateDistricts.length > 0 && !statesView
+  const ranked = (browsing
+    ? stateDistricts.map((d) => ({ id: d.id, name: d.name, parent: d.state }))
+    : [
+        ...states.map((state) => ({ id: state, name: state, parent: "" })),
+        ...(needle ? districts.map((d) => ({ id: d.id, name: d.name, parent: d.state })) : []),
+      ].filter((region) => !needle || region.name.toLowerCase().includes(needle))
+  )
     .map((region) => ({ ...region, value: value(region.id) }))
-    .sort((a, b) => b.value - a.value)
-  const max = Math.max(1, ...regions.map((r) => Math.abs(r.value)))
-  const format = (n: number) => exploreFormat(n, metric)
+    // when typing: names that start with it first, then your selected state's districts, then by the figure
+    .sort((a, b) =>
+      Number(b.name.toLowerCase().startsWith(needle)) - Number(a.name.toLowerCase().startsWith(needle)) ||
+      Number(b.parent === focusState) - Number(a.parent === focusState) ||
+      b.value - a.value)
+  type Item = { id: string; name: string; parent: string; value?: number; nav?: "back" | "up" | "reset" }
+  // ways back out, above the suggestions: from a state's districts to all states (and to the whole state when one of
+  // its districts is selected); from the states to all of Malaysia
+  const nav: Item[] = browsing
+    ? [
+        { id: "__states", name: "All states", parent: "", nav: "back" },
+        ...(selectedDistrict && focusState ? [{ id: focusState, name: `All of ${focusState}`, parent: "", nav: "up" as const }] : []),
+      ]
+    : !needle && selected !== "all"
+      ? [{ id: "all", name: "All of Malaysia", parent: "", nav: "reset" }]
+      : []
+  const suggestions: Item[] = [...nav, ...(browsing ? ranked : ranked.slice(0, 12))]
+
+  function pick(item: Item) {
+    setQuery("")
+    setActive(0)
+    if (item.nav === "back") return setStatesView(true)
+    setStatesView(false)
+    onSelect(item.id)
+    // picking a state keeps the box open on its districts; anything else closes it
+    if (item.nav || !states.includes(item.id) || !districts.some((d) => d.state === item.id)) setOpen(false)
+  }
+  function onKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault()
+      if (!open) return setOpen(true)
+      const step = event.key === "ArrowDown" ? 1 : -1
+      setActive((current) => (current + step + suggestions.length) % Math.max(1, suggestions.length))
+    } else if (event.key === "Enter" && open && suggestions[active]) {
+      event.preventDefault()
+      pick(suggestions[active])
+    } else if (event.key === "Backspace" && !query && browsing) {
+      setStatesView(true)
+      setActive(0)
+    } else if (event.key === "Escape") {
+      setOpen(false)
+      setQuery("")
+    }
+  }
 
   return (
-    <BlurFade inView delay={0.25}>
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">Browse as a list</CardTitle>
-          <CardDescription>
-            {labels[metric]} per state, ranked. Search to find a district. Selecting a region updates the map and the evidence above.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-3">
-          <div className="relative max-w-sm">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search states and districts" aria-label="Search regions" className="pl-8" />
-          </div>
-          {regions.length ? (
-            <ul className="grid max-h-96 gap-1 overflow-y-auto sm:grid-cols-2">
-              {regions.map((region) => (
-                <li key={region.id}>
-                  <button
-                    type="button"
-                    aria-pressed={selected === region.id}
-                    onClick={() => onSelect(selected === region.id ? "all" : region.id)}
-                    className={cn(
-                      "grid w-full grid-cols-[minmax(0,1fr)_80px_64px] items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-muted",
-                      selected === region.id && "bg-cyan-50 ring-1 ring-cyan-500 dark:bg-[#388bfd1a] dark:ring-[#58a6ff]",
-                    )}
-                  >
-                    <span className="truncate">
-                      {region.name}
-                      {region.parent && <span className="text-xs text-muted-foreground"> · {region.parent}</span>}
-                    </span>
-                    <span className="h-1.5 overflow-hidden rounded-full bg-muted">
-                      <span
-                        className={cn("block h-full rounded-full", metric === "gap" && region.value < 0 ? "bg-blue-500" : metric === "gap" ? "bg-rose-500" : metric === "demand" ? "bg-amber-500" : metric === "ratio" ? "bg-purple-400" : "bg-teal-500")}
-                        style={{ width: `${(Math.abs(region.value) / max) * 100}%` }}
-                      />
-                    </span>
-                    <span className="text-right font-medium tabular-nums">{format(region.value)}</span>
-                  </button>
+    <div className="relative w-full sm:w-72">
+      <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+      <Input
+        role="combobox"
+        aria-expanded={open}
+        aria-controls="regionSuggestions"
+        aria-autocomplete="list"
+        aria-activedescendant={open && suggestions[active] ? `region-${suggestions[active].id}` : undefined}
+        aria-label="Find a state or district"
+        placeholder={open && focusState ? `Districts in ${focusState}, or search` : "Find a state or district"}
+        autoComplete="off"
+        className={cn("h-8 pl-8", selected !== "all" && "pr-8")}
+        value={open ? query : selectedName}
+        onFocus={() => {
+          setOpen(true)
+          setActive(0)
+          setStatesView(false)
+        }}
+        // the box keeps focus after a pick, so a click (not only focus) reopens the suggestions
+        onClick={() => {
+          if (open) return
+          setOpen(true)
+          setActive(0)
+          setStatesView(false)
+        }}
+        onBlur={() => setOpen(false)}
+        onChange={(e) => {
+          setQuery(e.target.value)
+          setActive(0)
+          setOpen(true)
+        }}
+        onKeyDown={onKeyDown}
+      />
+      {selected !== "all" && (
+        <button
+          type="button"
+          aria-label="Clear the selected region"
+          title="Show all of Malaysia"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            onSelect("all")
+            setQuery("")
+            setStatesView(false)
+            setActive(0)
+          }}
+          className="absolute top-1/2 right-1.5 grid size-6 -translate-y-1/2 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
+          <X className="size-3.5" />
+        </button>
+      )}
+      {open && (
+        <ul id="regionSuggestions" role="listbox" aria-label="Regions" className="absolute top-full left-0 z-30 mt-1 max-h-80 w-full min-w-64 overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg">
+          {suggestions.length ? (
+            suggestions.map((region, index) => (
+              <Fragment key={region.id}>
+              {browsing && index === nav.length && (
+                <li role="presentation" className="border-t px-2.5 pt-2 pb-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                  Districts in {focusState} · {stateDistricts.length}
                 </li>
-              ))}
-            </ul>
+              )}
+              {!browsing && nav.length > 0 && index === nav.length && <li role="presentation" className="my-1 border-t" />}
+              <li
+                id={`region-${region.id}`}
+                role="option"
+                aria-selected={index === active}
+                // mousedown, not click: it runs before the input's blur closes the list
+                onMouseDown={(e) => {
+                  e.preventDefault()
+                  pick(region)
+                }}
+                onMouseEnter={() => setActive(index)}
+                className={cn(
+                  "flex cursor-pointer items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-sm",
+                  index === active && "bg-muted",
+                  selected === region.id && !region.nav && "font-medium",
+                  region.nav && "text-cyan-700 dark:text-[#58a6ff]",
+                                  )}
+              >
+                {region.nav ? (
+                  <span className="flex items-center gap-1.5">
+                    {region.nav === "back" ? <ChevronLeft className="size-4" /> : region.nav === "up" ? <ArrowUp className="size-4" /> : <RotateCcw className="size-3.5" />}
+                    {region.name}
+                  </span>
+                ) : (
+                <span className="truncate">
+                  {region.name}
+                  {region.parent && !browsing && <span className="text-xs text-muted-foreground"> · {region.parent}</span>}
+                </span>
+                )}
+                {region.value !== undefined && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{exploreFormat(region.value, metric)}</span>}
+              </li>
+              </Fragment>
+            ))
           ) : (
-            <p className="text-sm text-muted-foreground">No region matches “{query}”.</p>
+            <li className="px-2.5 py-1.5 text-sm text-muted-foreground">No state or district matches “{query}”.</li>
           )}
-        </CardContent>
-      </Card>
-    </BlurFade>
-  )
-}
-
-// Community directory: events and communities, with their own filters (they don't change the map).
-function Directory({ data, events, onEvent, onCommunity }: {
-  data: StaticData
-  events: EventItem[]
-  onEvent: (event: EventItem) => void
-  onCommunity: (community: Community) => void
-}) {
-  const [state, setState] = useState("all")
-  const [niche, setNiche] = useState("all")
-  const fits = (item: string, location: string) =>
-    (niche === "all" || item === niche) && (state === "all" || location === state || location === "Online")
-  const upcoming = events.filter((e) => fits(e.niche, e.state))
-  const communities = data.communities.filter((c) => fits(c.niche, c.location))
-
-  return (
-    <section aria-labelledby="directory-title" className="mt-6 grid gap-4 border-t-2 pt-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="grid gap-1">
-          <p className="text-xs font-medium tracking-wider text-muted-foreground uppercase">Community directory</p>
-          <h2 id="directory-title" className="text-2xl font-semibold tracking-tight">Get involved</h2>
-          <p className="max-w-xl text-sm text-muted-foreground">
-            Upcoming events and communities you can join. This directory has its own filters and doesn't change the map.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-3">
-          <FilterSelect id="directory-state" label="State" value={state} onChange={setState} all="All states" options={data.states} />
-          <FilterSelect id="directory-niche" label="Niche" value={niche} onChange={setNiche} all="All niches" options={data.niches.map((n) => n.name)} />
-        </div>
-      </div>
-      <div className="grid gap-6 md:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2"><CalendarDays className="size-4" /> Upcoming events <Count n={upcoming.length} /></CardTitle>
-          </CardHeader>
-          <CardContent>
-            <List empty="No matching events. Try another state or niche.">
-              {upcoming.map((event) => (
-                <Row key={event.id} title={event.title} meta={`${dateLabel(event.date)} · ${event.state} · ${event.type}`} chips={[event.niche, event.price || "Free"]} onOpen={() => onEvent(event)} action="Details" />
-              ))}
-            </List>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2"><Users className="size-4" /> Communities <Count n={communities.length} /></CardTitle>
-          </CardHeader>
-          <CardContent>
-            <List empty="No matching communities. Try another state or niche.">
-              {communities.map((community) => (
-                <Row key={community.title} title={community.title} meta={`${community.platform} · ${community.location}`} chips={[community.niche]} onOpen={() => onCommunity(community)} action="About" />
-              ))}
-            </List>
-          </CardContent>
-        </Card>
-      </div>
-    </section>
-  )
-}
-
-function FilterSelect({ id, label, value, onChange, all, options }: { id: string; label: string; value: string; onChange: (value: string) => void; all: string; options: string[] }) {
-  return (
-    <div className="grid gap-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      <Select value={value} onValueChange={onChange}>
-        <SelectTrigger id={id} className="w-48"><SelectValue /></SelectTrigger>
-        <SelectContent>
-          <SelectItem value="all">{all}</SelectItem>
-          {options.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
-        </SelectContent>
-      </Select>
+        </ul>
+      )}
     </div>
   )
 }
 
-const Count = ({ n }: { n: number }) => <span className="text-sm font-normal text-muted-foreground">· {n}</span>
-
-function List({ empty, children }: { empty: string; children: ReactNode[] }) {
-  return children.length ? <div className="divide-y rounded-lg border">{children}</div> : <p className="text-sm text-muted-foreground">{empty}</p>
-}
-
-function Row({ title, meta, chips, action, onOpen }: { title: string; meta: string; chips: string[]; action: string; onOpen: () => void }) {
-  return (
-    <div className="flex items-center justify-between gap-3 p-3">
-      <div className="grid min-w-0 gap-1">
-        <p className="font-medium">{title}</p>
-        <p className="text-xs text-muted-foreground">{meta}</p>
-        <div className="flex flex-wrap gap-1 pt-0.5">{chips.map((c) => <Badge key={c} variant="secondary" className="font-normal">{c}</Badge>)}</div>
-      </div>
-      <Button size="sm" variant="outline" onClick={onOpen}>{action}</Button>
-    </div>
-  )
-}

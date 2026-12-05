@@ -6,8 +6,11 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-    --font-heading: var(--font-sans);
+    /* Typography: the landing page's two faces everywhere. Primary (headings, titles, big numbers): its title face,
+       Helvetica Neue. Secondary (everything else): its subtitle face, DM Sans. */
+    --font-heading: var(--font-display);
     --font-sans: 'DM Sans Variable', sans-serif;
+    --font-display: 'Helvetica Neue', Helvetica, Arial, sans-serif;
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -195,6 +198,25 @@
   html {
     @apply font-sans;
     }
+}
+/* Every title in the landing headline's exact style ("Make your skills go further"): Helvetica Neue, light (300),
+   letter spacing -0.055em, line height 0.94, #343434 (#e6edf3 in dark mode). Only the size differs.
+   Face, weight, spacing and line height sit outside any layer on purpose, so they win over per-page utilities and
+   every title matches. Colour stays in the base layer, so a title on a coloured background (the Rewards banner) can
+   still set its own. Any title marked data-plain (e.g. the confirm window's) opts out and uses the body face. */
+:is(h1, h2, h3, h4, h5, h6, [data-slot="card-title"], [data-slot="dialog-title"]):not([data-plain]) {
+  font-family: var(--font-heading);
+  font-weight: 300;
+  letter-spacing: -0.055em;
+  line-height: 0.94;
+}
+@layer base {
+  :is(h1, h2, h3, h4, h5, h6, [data-slot="card-title"], [data-slot="dialog-title"]):not([data-plain]) {
+    color: #343434;
+  }
+  .dark :is(h1, h2, h3, h4, h5, h6, [data-slot="card-title"], [data-slot="dialog-title"]):not([data-plain]) {
+    color: #e6edf3;
+  }
 }
 /* ---- Explore map (ported from frontend/styles.css) ------------------------------------------------------------
    The scene creates these elements itself (canvas/SVG, labels, HUD, tooltip), so they're styled with classes.
