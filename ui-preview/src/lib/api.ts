@@ -211,12 +211,12 @@ export const api = {
     if (!Array.isArray(data.platforms)) throw new Error("Not the DeveloperTangan backend.")
     return data
   },
-  getMarket: () => fetch("/api/market").then((r) => json<MarketStatus>(r)),
+  getMarket: () => fetch(`${API_BASE}/api/market`).then((r) => json<MarketStatus>(r)),
   /** Forces a refresh (12 SerpAPI searches); the backend allows one an hour and answers 429 otherwise. */
-  refreshMarket: () => fetch("/api/market/refresh", { method: "POST" }).then((r) => json<unknown>(r)),
-  getSupply: () => fetch("/api/supply").then((r) => json<SupplyStatus>(r)),
+  refreshMarket: () => fetch(`${API_BASE}/api/market/refresh`, { method: "POST" }).then((r) => json<unknown>(r)),
+  getSupply: () => fetch(`${API_BASE}/api/supply`).then((r) => json<SupplyStatus>(r)),
   /** GitHub search is paced (10-30 queries/min), so a refresh runs for minutes; at most one an hour. */
-  refreshSupply: () => fetch("/api/supply/refresh", { method: "POST" }).then((r) => json<unknown>(r)),
+  refreshSupply: () => fetch(`${API_BASE}/api/supply/refresh`, { method: "POST" }).then((r) => json<unknown>(r)),
   startAnalysis: (form: FormData) =>
     fetch(`${API_BASE}/api/analyze`, { method: "POST", body: form }).then((r) => json<{ id: string }>(r)),
   async pollAnalysis(id: string, onProgress: (status: AnalysisStatus) => void): Promise<AnalysisStatus> {
