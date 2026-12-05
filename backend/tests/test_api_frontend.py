@@ -1,4 +1,4 @@
-"""The /api routes the frontend (ui-preview) calls: static data, async analysis with polling, health, the
+"""The /api routes the web app (frontend/) calls: static data, async analysis with polling, health, the
 `{"detail": ...}` error shape, demo/live jobs, and the rules fallback when every model fails."""
 
 import json

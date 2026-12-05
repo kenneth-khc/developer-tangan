@@ -1,4 +1,4 @@
-"""The /api routes for the DeveloperTangan frontend (ui-preview/src/lib/api.ts): the same contract the old
+"""The /api routes for the DeveloperTangan frontend (frontend/src/lib/api.ts): the same contract the old
 backend/ served. Analyses run as in-process asyncio tasks and are polled, so run a single uvicorn worker.
 
 Errors on /api use FastAPI's `{"detail": "..."}` (what the frontend reads); /v1 keeps `{"error": {...}}`.

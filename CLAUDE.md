@@ -19,28 +19,27 @@ rule-based matcher if they're all unavailable; your name and contact details are
 local LLM" or Ollama: `idea.txt`, `summary.txt` and the slides still say that and are stale.
 
 Design references: `developertangan-user-flow-new.md` (the user flow and verification design), `idea.txt` (the
-original spec), `frontend/slide_ok.html` (the pitch deck), `readme_draft.md` (an architecture overview draft).
+original spec), `docs/slide_ok.html` (the pitch deck), `readme_draft.md` (an architecture overview draft).
 
 ## Repo map
 
 ```
-ui-preview/   THE WEB APP. React 19 + TypeScript + Vite, Tailwind v4, shadcn/ui, Magic UI. Runs as a demo on
-              bundled dummy data; deployed as a static site. Details in ui-preview/README.md.
+frontend/     THE WEB APP. React 19 + TypeScript + Vite, Tailwind v4, shadcn/ui, Magic UI. Runs as a demo on
+              bundled dummy data; deployed as a static site. Details in frontend/README.md.
 backend/      FastAPI service: /api for the web app, /v1 for programs. Free cloud LLMs through LangChain
               with_fallbacks, BM25 RAG, rules fallback. See backend/CLAUDE.md, README.md, DEPLOY.md.
-frontend/     The vanilla-JS prototype of the new flow (index.html + data.js + app.js, no build step). It is the
-              layout and content reference that ui-preview ports, and the source of the demo data.
+docs/         The pitch deck (slide_ok.html) and the original background pattern SVGs.
 map-demo/     Offline Malaysia map generator (map.py, needs shapely) and a standalone demo. Synthetic data.
-render.yaml   Render Blueprint: backend as `developer-tangan-api`, ui-preview as the `developer-tangan` static site.
+render.yaml   Render Blueprint: backend as `developer-tangan-api`, frontend/ as the `developer-tangan` static site.
 ```
 
-## Current focus: the ui-preview demo
+## The web app (`frontend/`)
 
-The goal is a working demo of the revised site: `frontend/`'s layout and flow, in `ui-preview/`'s styling.
+A working demo of the site. It began as a port of a vanilla-JS prototype (removed; it's in git history before the
+rename) and is now the only frontend. Paths below are relative to `frontend/`.
 
 - **Dummy data only.** Every page runs on data bundled with the app; new features use it too, not the backend.
-  - `src/data/demo.json` is a copy of `frontend/data.js`'s `MOCK`, written by `npm run sync-data`. Rerun it
-    whenever `frontend/data.js` changes; don't edit `demo.json` by hand.
+  - `src/data/demo.json` is the sample data; edit it directly.
   - `src/lib/demo.ts` holds the types and the ported logic: sample analysis, job reading, ranking past work,
     the gap-closing plan and evidence strength. `src/lib/journeys.ts` holds journeys and simulated check-ins.
   - `src/lib/store.ts` holds in-memory state: accounts, the signed-in session, saved analyses, journeys, points,
@@ -57,7 +56,7 @@ The goal is a working demo of the revised site: `frontend/`'s layout and flow, i
 
 ```bash
 # the web app (no backend needed)
-cd ui-preview && npm install && npm run dev        # → http://localhost:5173
+cd frontend && npm install && npm run dev          # → http://localhost:5173
 npx tsc -b && npx oxlint src && npm run build      # check before committing
 
 # the backend (optional: only Explore's Live API uses it). Vite proxies /api to :8000
@@ -66,9 +65,6 @@ cp .env.example .env                               # optional keys: GROQ_API_KEY
 uvicorn app.main:app --reload                      # → http://127.0.0.1:8000 (/docs, /api/health)
 python -m pytest                                   # never touches the network or a real model
 LLM_PROVIDERS=mock DATA_SOURCE=demo uvicorn app.main:app   # offline: rules fallback and seeded jobs
-
-# the vanilla prototype: any static server from frontend/
-cd frontend && python3 -m http.server 8080         # → http://localhost:8080
 ```
 
 To preview phone layouts, use the browser's device toolbar (F12, then Ctrl+Shift+M) on the Vite dev server.
@@ -82,14 +78,14 @@ Free services sleep after 15 minutes: open `/api/health` a few minutes before a 
 
 ## Conventions
 
-- **ui-preview code style:**
+- **frontend code style:**
   - TypeScript, no semicolons, two-space indents.
   - Don't run prettier over files.
   - `tsc -b` and `oxlint` must pass. The `only-export-components` warnings in `ui/button.tsx`, `ui/badge.tsx`,
     `demo-ui.tsx` and `confirm.tsx` are known.
   - React Compiler lint rules apply: no setState inside an effect body, no reading refs during render, no
     `Date.now()` in render. Mutate store state through `getState()`/`update()`, not the hook's value.
-- **ui-preview UI:**
+- **frontend UI:**
   - Build from shadcn/ui components (`src/components/ui/`) and the shared pieces in `src/components/demo-ui.tsx`.
     These include tier badges, platform logos, the sticker patterns (`StickerBand`, `StickerSides`,
     `StickerRow`) and `Clamp`.
@@ -105,8 +101,8 @@ Free services sleep after 15 minutes: open `/api/health` a few minutes before a 
   - Give single-column grids `grid-cols-1` and wide content `min-w-0`, so a long code line or input can't widen
     the page.
   - Keep mobile-only styles behind breakpoints (`max-md:`, or `sm:`/`md:` overrides), so desktop is unchanged.
-- **Explore:** the map is `frontend/explore-map.js` ported as an ES module (`src/lib/explore-map/scene.js`, three.js
-  0.128, lazy-loaded). The region rows Map is rebuilt in place, because the scene holds a reference to it. Postings
+- **Explore:** the map is an ES module (`src/lib/explore-map/scene.js`, three.js 0.128, lazy-loaded), ported from
+  the old prototype's `explore-map.js`. The region rows Map is rebuilt in place, because the scene holds a reference to it. Postings
   count toward a district only when their location names it. The "Find a state or district" search must stay usable
   when WebGL fails.
 - **Text shown to the user** is written to them in the second person ("you", "your repo"), never "the candidate".

@@ -55,7 +55,7 @@ class Settings(BaseSettings):
     http_timeout: float = 20.0
     user_agent: str = "DeveloperTangan/0.1 (hackathon project; profile analysis)"
 
-    # Comma-separated origins allowed to call the API from a browser (the ui-preview site, http://localhost:5173)
+    # Comma-separated origins allowed to call the API from a browser (the frontend site, http://localhost:5173)
     cors_origins: str = ""
 
     @property

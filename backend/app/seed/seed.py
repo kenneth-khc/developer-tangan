@@ -1,4 +1,4 @@
-"""Load static app data (seed/static.json, the same data as ui-preview/src/data/static.json) into SQLite.
+"""Load static app data (seed/static.json, the same data as frontend/src/data/static.json) into SQLite.
 
 `assessments` were the canned analysis results; they are not served. Their `resources` become the
 learning-resource catalog the pipeline picks from, and their `jobs` the demo postings (DATA_SOURCE=demo),

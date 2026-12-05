@@ -6,7 +6,7 @@ Guidance for Claude Code (and humans) working in `backend/`. The `/v1` API prose
 
 The **DeveloperTangan backend** (the final demo backend; it replaces the old Ollama backend, which used to live in this same `backend/` folder). One FastAPI app with two APIs:
 
-- **`/api`: for the DeveloperTangan frontend** (`../ui-preview/`, React + Vite, contract in `ui-preview/src/lib/api.ts`). Async analysis with progress stages: a BM25 RAG pipeline in which free cloud models judge each job requirement against your evidence, with grounding rules enforced in code. It also gives project ideas, learning resources and jobs (live from SerpAPI or seeded demo postings).
+- **`/api`: for the DeveloperTangan frontend** (`../frontend/`, React + Vite, contract in `frontend/src/lib/api.ts`). Async analysis with progress stages: a BM25 RAG pipeline in which free cloud models judge each job requirement against your evidence, with grounding rules enforced in code. It also gives project ideas, learning resources and jobs (live from SerpAPI or seeded demo postings).
 - **`/v1`: for programs** (the original Job Fit Analyzer). Synchronous; returns a scored `FitReport`. **Rules mode** (the default) uses the deterministic keyword taxonomy in `app/skills.py`; **AI mode** (`mode=ai`) has cloud models read the job, judge the evidence and suggest 3 projects.
 
 Both use the same parsers (`app/parsers/`) and the same model chains (`app/llm/`, chosen by `LLM_PROVIDERS`).
@@ -21,7 +21,7 @@ source .venv/bin/activate              # or: uv venv && uv pip install -r pyproj
 cp .env.example .env                   # optional keys; read at startup (values already in the env win)
 uvicorn app.main:app --reload          # http://127.0.0.1:8000/ (test form), /docs, /api/health
 python -m pytest                       # respx + FakeLLM + canned responses: never the network or a real model
-cd ../ui-preview && npm install && npm run dev   # → http://localhost:5173, Vite proxies /api to :8000
+cd ../frontend && npm install && npm run dev   # → http://localhost:5173, Vite proxies /api to :8000
 ```
 
 - **Offline demo** (no keys at all): `LLM_PROVIDERS=mock DATA_SOURCE=demo uvicorn app.main:app`. Models are "unavailable" for the pipeline's steps, so `/api` uses the rules fallback and seeded jobs.
@@ -90,7 +90,7 @@ tests/              conftest.py: canned HTTP router, FakeLLM, mock_github(respx_
     `AUTH_TOKEN_HOURS` (default 168). Account emails and names never reach the pipeline or a model.
   - **Later:** to make accounts outlive restarts, move the account block of `app/db.py` to a hosted database.
 
-### Result (`app/pipeline/result.py` `AssessmentResult`, exactly ui-preview's `AssessmentResult`)
+### Result (`app/pipeline/result.py` `AssessmentResult`, exactly frontend's `AssessmentResult`)
 
 ```js
 { title, niche, seniority: "entry"|"mid"|"senior",
@@ -103,7 +103,7 @@ tests/              conftest.py: canned HTTP router, FakeLLM, mock_github(respx_
 - **Skill tiers:** 3 = Strong, 2 = Partial, 1 = Evidence gap.
 - **Job tiers:** 3 = Ready to apply, 2 = Nearly ready, 1 = Stretch.
 - **Evidence URLs:** resume evidence has `url: ""`; render it as plain text.
-- **Changing the contract:** if you change it, change `result.py`, `ui-preview/src/lib/api.ts` and this file together. Don't add fields the frontend doesn't read.
+- **Changing the contract:** if you change it, change `result.py`, `frontend/src/lib/api.ts` and this file together. Don't add fields the frontend doesn't read.
 
 ### Pipeline (`app/pipeline/pipeline.py`, ported from the old Ollama backend)
 
@@ -138,7 +138,7 @@ Both are snapshots refreshed in the background: a `GET` starts a refresh when it
 ### Jobs: demo or live
 
 - **Default:** `DATA_SOURCE=demo|live`. Unset means `live` when `SERPAPI_KEY` is set, otherwise `demo`.
-- **Per request:** a `source` form field overrides the default. ui-preview doesn't send it yet: a teammate's toggle may add it.
+- **Per request:** a `source` form field overrides the default. frontend doesn't send it yet: a teammate's toggle may add it.
 - **Live** goes through `search_jobs`, which is cached 24 h because the free plan has 250 searches a month. With no key it returns `jobs: []` plus a warning.
   - An empty answer is cached for only 1 h (`EMPTY_CACHE_SECONDS`), and still comes with its "No live job postings found" warning. Failures (timeouts, quota, a rejected key) are never cached.
   - Searches get their own 45 s timeout (`SEARCH_TIMEOUT`): Google Jobs is often slower than the shared client's 20 s.

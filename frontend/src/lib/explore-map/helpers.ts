@@ -1,0 +1,74 @@
+// Shared colour/format helpers for the Explore map. In the old prototype these were globals in app.js that explore-map.js read;
+// here scene.js imports them, and the React views use the same ones so the key, tooltip and panel always agree.
+
+/** gap = demand − supply. Sample figures use raw counts; live figures are first turned into shares of Malaysia's total
+ * (shareRows), because live supply (GitHub developers) and demand (postings) are counted in different units. */
+export type Metric = "supply" | "demand" | "gap"
+export type Counts = { demand: number; supply: number }
+/** Region id ("all", a state name, or a district id like "JHR-0") → counts per niche, in data.niches order. */
+export type Rows = Map<string, Counts[]>
+
+export const SAMPLE_LABELS: Record<Metric, string> = { supply: "Profiles", demand: "Openings", gap: "Demand − supply" }
+export const LIVE_LABELS: Record<Metric, string> = { supply: "GitHub developers", demand: "Live postings", gap: "Share of postings − share of developers (pts)" }
+
+/** Niche names (data.niches order) and metric names for the scene's tooltip and HUD. Set by the map host. */
+export const exploreConfig: { niches: string[]; labels: Record<Metric, string>; unmeasured: Set<number> } = {
+  niches: [],
+  labels: SAMPLE_LABELS,
+  /** Niches with no developer measure (live: Cybersecurity). Left out of all-niche totals so their openings don't
+   * count against developers that were never counted. */
+  unmeasured: new Set(),
+}
+
+export const exploreNicheColors = [0x8b5cf6, 0x22d3ee, 0x3b82f6, 0xf59e0b, 0x10b981, 0xec4899]
+export const exploreScales: Record<Metric, [string, number][]> = {
+  supply: [["Fewer profiles", 0x163b39], ["More profiles", 0x2dd4bf]],
+  demand: [["Fewer openings", 0x3f2f10], ["More openings", 0xf5a524]],
+  gap: [["Surplus", 0x4f8dff], ["Balanced", 0x3a4e52], ["Shortage", 0xff5a4d]],
+}
+
+export function mixExploreColor(from: number, to: number, ratio: number): number {
+  return [16, 8, 0].reduce(
+    (color, shift) => color | (Math.round(((from >> shift) & 255) * (1 - ratio) + ((to >> shift) & 255) * ratio) << shift),
+    0,
+  )
+}
+
+export const exploreHex = (color: number) => `#${color.toString(16).padStart(6, "0")}`
+export const exploreSigned = (value: number) => `${value > 0 ? "+" : ""}${value.toLocaleString()}`
+export function exploreMetricValue(row: Counts, metric: Metric): number {
+  if (metric === "gap") return Math.round((row.demand - row.supply) * 10) / 10 // live shares have one decimal
+  return row[metric]
+}
+export const exploreFormat = (value: number, metric: Metric) => (metric === "gap" ? exploreSigned(value) : value.toLocaleString())
+
+/** With "all niches" every metric is drawn as a stack of niches. */
+export const exploreStacked = (niche: number, _metric: Metric) => niche < 0
+/** One niche's counts, or the measured niches added up (niche = -1). */
+export const exploreRow = (counts: Counts[], niche: number): Counts =>
+  niche >= 0
+    ? counts[niche]
+    : counts.reduce(
+        (sum, row, index) => (exploreConfig.unmeasured.has(index) ? sum : { demand: sum.demand + row.demand, supply: sum.supply + row.supply }),
+        { demand: 0, supply: 0 },
+      )
+
+export function exploreComposition(rows: Counts[], metric: Metric) {
+  return rows.map((row, index) => {
+    const value = exploreMetricValue(row, metric)
+    const color = exploreNicheColors[index % exploreNicheColors.length]
+    return { value, color: value < 0 ? mixExploreColor(color, 0x3a4e52, 0.6) : color }
+  })
+}
+
+export function exploreHash(text: string): number {
+  let hash = 1779033703 ^ text.length
+  for (let index = 0; index < text.length; index++) {
+    hash = Math.imul(hash ^ text.charCodeAt(index), 3432918353)
+    hash = (hash << 13) | (hash >>> 19)
+  }
+  return ((hash ^ (hash >>> 16)) >>> 0) / 4294967296
+}
+
+export const escapeHTML = (value: unknown) =>
+  String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!)
