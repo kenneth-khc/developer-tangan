@@ -147,18 +147,22 @@ async function json<T>(response: Response): Promise<T> {
   return body as T
 }
 
+// Where the backend is. Unset in development: Vite proxies /api to localhost:8000. A separately hosted build
+// (e.g. a static site) sets VITE_API_BASE to the backend's URL at build time; the backend allows it via CORS_ORIGINS.
+const API_BASE = (import.meta.env.VITE_API_BASE ?? "").replace(/\/+$/, "")
+
 export const api = {
   // A short timeout: when nothing (or another app) answers on :8000 the page falls back to bundled data.
   async getStatic(): Promise<StaticData> {
-    const data = await fetch("/api/static", { signal: AbortSignal.timeout(3000) }).then((r) => json<StaticData>(r))
+    const data = await fetch(`${API_BASE}/api/static`, { signal: AbortSignal.timeout(3000) }).then((r) => json<StaticData>(r))
     if (!Array.isArray(data.platforms)) throw new Error("Not the DeveloperTangan backend.")
     return data
   },
   startAnalysis: (form: FormData) =>
-    fetch("/api/analyze", { method: "POST", body: form }).then((r) => json<{ id: string }>(r)),
+    fetch(`${API_BASE}/api/analyze`, { method: "POST", body: form }).then((r) => json<{ id: string }>(r)),
   async pollAnalysis(id: string, onProgress: (status: AnalysisStatus) => void): Promise<AnalysisStatus> {
     for (;;) {
-      const status = await fetch(`/api/analyze/${id}`).then((r) => json<AnalysisStatus>(r))
+      const status = await fetch(`${API_BASE}/api/analyze/${id}`).then((r) => json<AnalysisStatus>(r))
       onProgress(status)
       if (status.status === "done") return status
       if (status.status === "error") throw new Error(status.error || "The analysis failed.")

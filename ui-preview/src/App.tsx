@@ -367,7 +367,7 @@ function Analyze({ data, live, events }: { data: StaticData; live: boolean; even
   function pickResume(file: File | undefined) {
     setError("")
     if (!file) return setResume(null)
-    if (!/\.(pdf|txt)$/i.test(file.name)) return setError("Your resume must be a PDF or .txt file.")
+    if (!/\.(pdf|docx|txt)$/i.test(file.name)) return setError("Your resume must be a PDF, DOCX or .txt file.")
     if (file.size > RESUME_MAX_BYTES) return setError("Your resume is over 5 MB. Export a smaller PDF and try again.")
     setResume(file)
   }
@@ -491,14 +491,14 @@ function Analyze({ data, live, events }: { data: StaticData; live: boolean; even
 
                 <Field
                   label={<>Resume <span className="font-normal text-muted-foreground">(optional)</span></>}
-                  hint="PDF or .txt up to 5 MB; its projects and repo links count as evidence."
+                  hint="PDF, DOCX or .txt up to 5 MB; its projects and repo links count as evidence."
                   htmlFor="resume"
                 >
                   <input
                     ref={fileInput}
                     id="resume"
                     type="file"
-                    accept=".pdf,.txt"
+                    accept=".pdf,.docx,.txt"
                     className="sr-only"
                     onChange={(e) => pickResume(e.target.files?.[0])}
                   />
