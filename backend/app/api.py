@@ -9,9 +9,6 @@ from app.llm.client import ollama_status
 from app.pipeline import STAGE_LABELS, STAGES, AnalysisInput
 from app.schemas import AnalysisCreated, AnalysisStatus, StageStatus
 from app.scrapers.registry import RETIRED_PLATFORMS
-from app.supply import is_stale as supply_is_stale
-from app.supply import refresh_supply
-from app.supply.github import NICHE_LANGUAGES
 
 router = APIRouter(prefix="/api")
 MAX_RESUME_BYTES = 5 * 1024 * 1024
@@ -149,61 +146,4 @@ async def market_refresh(request: Request) -> dict:
     if snapshot and time.time() - snapshot["refreshed_at"] < MIN_MANUAL_REFRESH_SECONDS:
         raise HTTPException(429, "The market was refreshed less than an hour ago; try again later.")
     _start_market_refresh(state)
-    return {"status": "refreshing"}
-
-
-# ---- Explore map: talent supply (GitHub developers + OpenDOSM workforce) ------------------------------------------
-
-
-def _start_supply_refresh(state) -> None:
-    if state.supply_task and not state.supply_task.done():
-        return
-    states = state.db.get_static("states") or []
-    state.supply_task = asyncio.create_task(refresh_supply(state.client, state.db, state.settings, states))
-
-
-@router.get("/supply")
-async def supply(request: Request) -> dict:
-    """Developer supply per state and niche (GitHub) with official workforce context (OpenDOSM). Starts a background
-    refresh when the snapshot is older than SUPPLY_REFRESH_DAYS (or missing/incomplete); poll while "refreshing"."""
-    state = request.app.state
-    settings = state.settings
-    refreshing = bool(state.supply_task and not state.supply_task.done())
-    snapshot = state.db.get_supply()
-    if not refreshing and supply_is_stale(snapshot, settings):
-        _start_supply_refresh(state)
-        refreshing = True
-        snapshot = state.db.get_supply()
-    snapshot = snapshot or {}
-    github, workforce = snapshot.get("github"), snapshot.get("workforce")
-    if refreshing:
-        status, message = "refreshing", "Counting GitHub developers and loading OpenDOSM workforce figures…"
-    elif github or workforce:
-        status, message = "ready", None
-    else:
-        status, message = "empty", "Supply data couldn't be loaded; see the warnings."
-    return {
-        "status": status,
-        "message": message,
-        "refreshed_at": snapshot.get("refreshed_at"),
-        "refresh_days": settings.supply_refresh_days,
-        "progress": snapshot.get("progress") if refreshing else None,
-        "warnings": snapshot.get("warnings", []),
-        "niche_languages": NICHE_LANGUAGES,
-        "github": github,
-        "workforce": workforce,
-    }
-
-
-@router.post("/supply/refresh", status_code=202)
-async def supply_refresh(request: Request) -> dict:
-    state = request.app.state
-    snapshot = state.db.get_supply()
-    if (
-        snapshot
-        and snapshot.get("refreshed_at")
-        and time.time() - snapshot["refreshed_at"] < MIN_MANUAL_REFRESH_SECONDS
-    ):
-        raise HTTPException(429, "Supply was refreshed less than an hour ago; try again later.")
-    _start_supply_refresh(state)
     return {"status": "refreshing"}

@@ -41,7 +41,6 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
         app.state.client = client
         app.state.tasks = set()
         app.state.market_task = None
-        app.state.supply_task = None
         if settings.ollama_warmup and llm is None:
             warmup = asyncio.create_task(model.warmup())
             app.state.tasks.add(warmup)
@@ -49,7 +48,7 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
         try:
             yield
         finally:
-            for task in [*app.state.tasks, app.state.market_task, app.state.supply_task]:
+            for task in [*app.state.tasks, app.state.market_task]:
                 if task:
                     task.cancel()
             await client.aclose()

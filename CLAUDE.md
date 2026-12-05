@@ -67,13 +67,6 @@ To try a different model without editing `.env`, run `OLLAMA_MODEL=qwen3:0.6b uv
   - **Analyze** costs 1 search per job query, cached for 24 h.
   - **Explore map** costs 12 searches per refresh (2 pages × 6 niches), cached for 7 days (`jobs/market.py`).
   - Google Jobs flattens bullet lists into run-on text. `clean_description()` recovers headings, bullets and `Label: value` lines. It is idempotent and is also applied when serving, so old cached postings get cleaned too.
-- **Talent supply (Explore map):** `supply/` builds one snapshot, refreshed in the background at most every `SUPPLY_REFRESH_DAYS` (7):
-  - **GitHub user search** (`supply/github.py`): profiles whose location names a state or one of its big cities, and per niche via `language:` (a user's main repo language).
-    - Search has no OR across locations, so each later term excludes the earlier ones (`-location:Selangor`) and every profile counts once. Several `language:` qualifiers in one query are ORed.
-    - Niche languages are disjoint (`NICHE_LANGUAGES`). Python is left out because web, data and AI developers all use it. Cybersecurity has no language signal, so it is `null` ("not measurable"), never 0.
-    - About 216 searches per refresh. Search allows 30/min with `GITHUB_TOKEN` and 10/min without; requests are paced on `X-RateLimit-*` and `Retry-After`. A first run saves progress state by state. A run that stops early keeps the last complete counts and retries after an hour.
-    - It is a proxy for developers who show their work publicly, not a census. The UI says so.
-  - **OpenDOSM** (`supply/opendosm.py`, data.gov.my open API, no key): `lfs_qtr_state` (employed per state, last 12 quarters), `lfs_qtr` (national), `lfs_district` (per district, latest year), `formal_wages_msic` (national formal-sector info & comm employees, the only ICT series). None of it is per niche or ICT per state, so it is context and a denominator, not niche supply.
 - **Kaggle:** the official **Kaggle API** (`kaggle` 2.x). It lists public notebooks (and pulls the source of the top 3) and datasets, but has no tier or medals.
   - Without credentials, Kaggle falls back to the generic scraper.
   - Gotcha: the client calls `exit(1)` on auth failure, so `scrapers/kaggle.py` catches `SystemExit`.
@@ -83,10 +76,9 @@ To try a different model without editing `.env`, run `OLLAMA_MODEL=qwen3:0.6b uv
 - **LLM:** `OLLAMA_HOST`, `OLLAMA_MODEL`, `OLLAMA_KEEP_ALIVE`.
 - **Projects:** `PROJECTS_TEMPERATURE` (default 0.8).
 - **Jobs:** `SERPAPI_KEY`, `SERPAPI_LOCATION`, `JOB_CACHE_HOURS`, `MARKET_PAGES_PER_NICHE`, `MARKET_REFRESH_DAYS`.
-- **Supply:** `SUPPLY_REFRESH_DAYS` (GitHub search also uses `GITHUB_TOKEN`).
 - **Kaggle:** `KAGGLE_API_TOKEN`, or the legacy pair `KAGGLE_USERNAME` + `KAGGLE_KEY`.
 - **Evidence:** `CODE_EVIDENCE` (default `true`). Repo source files and manifests are read as evidence, not just READMEs. Set it to `false` for README-only.
-- **GitHub:** `GITHUB_TOKEN` (recommended). Raises the limit from 60 to 5000 requests/hour. A profile costs about 18 requests, so without a token about 3 analyses an hour exhaust it. It also raises search (Explore supply) from 10 to 30 queries/min.
+- **GitHub:** `GITHUB_TOKEN` (recommended). Raises the limit from 60 to 5000 requests/hour. A profile costs about 18 requests, so without a token about 3 analyses an hour exhaust it.
 - **Storage:** `DB_PATH`, `SESSION_TTL_HOURS`.
 - **Scraping:** `PLAYWRIGHT_ENABLED`.
 
@@ -99,7 +91,7 @@ backend/app/
   api.py         routes (below)
   pipeline.py    the 7-stage analysis + grounding rules
   schemas.py     API/result models (the result contract)
-  db.py          SQLite: static_data, analyses, documents, chunks, job_cache, market and supply (latest snapshots), llm_cache
+  db.py          SQLite: static_data, analyses, documents, chunks, job_cache, market (latest snapshot), llm_cache
   seed/          static.json (formerly frontend/data.js MOCK) + seed.py (re-seeds whenever static.json changes)
   scrapers/      base.py (Scraper protocol, Document, ScrapeError), registry.py (route by host, blocklist, retired)
                  code.py (which repo files to read: README, manifests, a source budget; skips vendored/generated)
@@ -109,7 +101,6 @@ backend/app/
   llm/           client.py (the ONLY place that calls the LLM), schemas.py (LLM output models), prompts.py
   jobs/serpapi.py  fetch_page (1 search), search_jobs (Analyze, cached), normalize + clean_description
   jobs/market.py   Explore-map snapshot: refresh_market, market_view, classify_state, classify_niche
-  supply/          Explore-map talent supply: __init__ (refresh_supply, is_stale), github.py (developer counts), opendosm.py (workforce)
 backend/tests/   conftest.py has FakeLLM + mock_github(); tests use respx, never the network
 ```
 
@@ -123,11 +114,6 @@ backend/tests/   conftest.py has FakeLLM + mock_github(); tests use respx, never
   - Each posting is a `Posting` plus `key`, `niche`, `state` (null if it only says "Malaysia" or is remote) and `source` (`map` or `analysis`).
   - When the snapshot is stale, the call starts a background refresh; the frontend polls every 4 s while `refreshing`.
 - `POST /api/market/refresh`: forces a refresh, at most once an hour (otherwise 429).
-- `GET  /api/supply`: `{status: ready|refreshing|empty, message, refreshed_at, refresh_days, progress: {done,total}|null, warnings, niche_languages, github, workforce}`.
-  - `github`: `{states: {State: {total, niches: {Niche: count|null}}}, malaysia, niche_languages, terms, queries, complete, token, error}`.
-  - `workforce`: `{quarters[12], states: {State: [employed…]}, national[…], district_year, districts: [{state, district, employed}], ict: {month, info_comm_employees, formal_employees}, sources}`. Figures are persons.
-  - A stale, missing or incomplete snapshot starts a background refresh; poll while `refreshing`.
-- `POST /api/supply/refresh`: forces a refresh, at most once an hour (otherwise 429).
 
 ### Pipeline (`pipeline.py`)
 
