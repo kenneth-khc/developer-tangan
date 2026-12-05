@@ -232,8 +232,8 @@ export default function App() {
           <>
             <div hidden={route !== "analyze"}><Analyze data={data} live={live} events={events} /></div>
             <div hidden={route !== "explore"}><Explore data={data} events={events} live={live} active={route === "explore"} notify={notify} /></div>
-            <div hidden={route !== "contribute"}>
-              <Contribute data={data} events={events} onPublish={(event) => setEvents((list) => [...list, event])} notify={notify} />
+            <div hidden={route !== "contribute" && route !== "rewards"}>
+              <Contribute data={data} events={events} onPublish={(event) => setEvents((list) => [...list, event])} notify={notify} showingRewards={route === "rewards"} onLoginChange={setContributorLoggedIn} />
             </div>
           </>
         )}
