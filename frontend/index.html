@@ -52,9 +52,16 @@
           <p id="profileHint" class="muted small field-hint">Paste links from any supported platform.</p>
           <div class="chips" id="detected" aria-live="polite"></div>
 
+          <p id="profileRetired" class="muted small field-hint hidden"></p>
+
           <label for="resume">Resume <span class="muted">(optional)</span></label>
-          <input id="resume" type="file" accept=".pdf,.doc,.docx,.txt" aria-describedby="resumeHint" />
-          <p id="resumeHint" class="muted small field-hint">Optional context for the matching.</p>
+          <input id="resume" class="visually-hidden" type="file" accept=".pdf,.txt" aria-describedby="resumeHint" />
+          <button type="button" class="resume-drop" id="resumeDrop">Drop your resume here, or <span>browse</span></button>
+          <div class="file-attached hidden" id="resumeAttached">
+            <span class="file-name"><span id="resumeName"></span> <span class="muted small" id="resumeSize"></span></span>
+            <button type="button" class="file-remove" id="resumeRemove" aria-label="Remove attached resume">&times;</button>
+          </div>
+          <p id="resumeHint" class="muted small field-hint">PDF or .txt up to 5 MB; its projects and repo links count as evidence.</p>
 
           <label for="job">Target job</label>
           <textarea id="job" rows="4" required placeholder="Paste a job posting link, the requirements text, or describe the role you want."></textarea>
@@ -65,29 +72,39 @@
 
           <div class="form-actions">
             <button type="button" class="btn ghost" id="fillSample">Try an example</button>
-            <button type="submit" class="btn primary">Analyze my fit</button>
+            <button type="submit" class="btn primary" id="analyzeSubmit">Analyze my fit</button>
           </div>
         </form>
       </div>
 
-      <div id="loading" class="card loading hidden">
-        <div class="spinner"></div>
-        <p id="loadingText">Fetching public profiles…</p>
+      <div id="loading" class="card loading hidden" role="status">
+        <div class="loading-head">
+          <div class="spinner"></div>
+          <p id="loadingText">Starting analysis…</p>
+          <span class="muted small loading-count" id="loadingCount"></span>
+        </div>
+        <div class="progress" aria-hidden="true"><span id="loadingBar"></span></div>
+        <ol class="loading-stages" id="loadingStages"></ol>
       </div>
 
       <div id="results" class="hidden">
+        <div class="card notice sample-notice hidden" id="sampleNotice">
+          <p>Sample analysis</p>
+          <span class="small">Generated in your browser from built-in demo data: no profiles were fetched and no model was run. Evidence comes only from the platforms you listed, and job listings are examples.</span>
+        </div>
+        <div class="card notice warnings hidden" id="analysisWarnings">
+          <p>Some sources couldn't be used</p>
+          <ul id="analysisWarningList"></ul>
+        </div>
+
         <div class="card score-card">
-          <div class="tier-mark" id="tierMark"><span id="tierMarkLabel"></span></div>
+          <div class="tier-ring" id="tierMark"><span id="tierMarkLabel"></span></div>
           <div class="score-copy">
             <p class="eyebrow" id="roleLevel"></p>
             <h2 id="roleTitle"></h2>
-            <p class="muted" id="scoreSummary"></p>
-            <div class="tier-legend" aria-hidden="true">
-              <span><i class="tier-dot tier-3"></i>Strong evidence</span>
-              <span><i class="tier-dot tier-2"></i>Partial evidence</span>
-              <span><i class="tier-dot tier-1"></i>Evidence gap</span>
-            </div>
+            <p class="muted small" id="scoreSummary"></p>
           </div>
+          <div class="tier-counts" id="tierCounts"></div>
         </div>
 
         <div class="card">
@@ -221,8 +238,18 @@
     <section id="view-contribute" class="view hidden">
       <div id="authView" class="auth">
         <div class="card auth-card">
+          <p class="eyebrow">Help the community find its next event</p>
           <h2 id="authTitle">Contributor login</h2>
-          <p class="muted small">Report Malaysian tech events, earn points, redeem partner rewards.</p>
+          <p class="muted small">Share public tech events in Malaysia. We’ll review each listing before it appears in Explore.</p>
+          <div class="contribute-guide">
+            <strong>Found an event on Luma?</strong>
+            <ol>
+              <li>Open its public event page.</li>
+              <li>Copy the page link and event details.</li>
+              <li>Submit them here for review.</li>
+            </ol>
+            <a href="https://lu.ma/discover" target="_blank" rel="noopener noreferrer">Browse events on Luma <span aria-hidden="true">↗</span></a>
+          </div>
           <button type="button" class="btn ghost block" id="demoLogin">Continue as guest</button>
           <form id="authForm" class="form">
             <div id="nameField" class="hidden">
@@ -243,37 +270,147 @@
       </div>
 
       <div id="dashView" class="hidden">
-        <div class="row-between dash-head">
-          <div>
-            <p class="eyebrow">Contributor</p>
-            <h2 id="dashName"></h2>
+        <div class="dash-top">
+          <div class="dash-who">
+            <span class="dash-avatar" id="dashAvatar" aria-hidden="true"></span>
+            <div>
+              <p class="eyebrow">Contributor dashboard</p>
+              <h2 id="dashName"></h2>
+              <p class="dash-level" id="dashLevel"></p>
+            </div>
           </div>
-          <div class="row">
+          <div class="row dash-actions">
             <button class="btn ghost" id="openAccount">Account</button>
             <button class="btn primary" id="openContribute">+ New contribution</button>
           </div>
         </div>
 
-        <div class="stats">
-          <div class="card stat"><p class="muted small">Points</p><p class="stat-value" id="statPoints">0</p></div>
-          <div class="card stat"><p class="muted small">Verified</p><p class="stat-value" id="statVerified">0</p></div>
-          <div class="card stat"><p class="muted small">Pending</p><p class="stat-value" id="statPending">0</p></div>
+        <div class="dash-stats">
+          <section class="card dash-points" aria-labelledby="pointsLabel">
+            <div class="dash-points-head">
+              <svg class="stat-icon coin" viewBox="0 0 48 48" aria-hidden="true">
+                <circle cx="24" cy="24" r="21" fill="#f6c343"/>
+                <circle cx="24" cy="24" r="16.5" fill="#fbd96a" stroke="#d99a12" stroke-width="2"/>
+                <path d="m24 13.5 3.1 6.3 6.9 1-5 4.9 1.2 6.9-6.2-3.3-6.2 3.3 1.2-6.9-5-4.9 6.9-1z" fill="#d99a12"/>
+                <path d="M11 17a14 14 0 0 1 9-7.6" fill="none" stroke="#fff6d5" stroke-width="2.4" stroke-linecap="round"/>
+              </svg>
+              <div>
+                <p class="stat-label" id="pointsLabel">Your points</p>
+                <p class="stat-value"><span id="statPoints">0</span> <span class="stat-unit">pts</span></p>
+              </div>
+              <a class="btn small dash-rewards-link" href="#rewards">Browse rewards →</a>
+            </div>
+            <div class="dash-progress">
+              <div class="dash-progress-text"><span id="nextRewardText"></span><span class="muted" id="nextRewardCount"></span></div>
+              <div class="progress" role="progressbar" aria-labelledby="nextRewardText" id="nextRewardBar" aria-valuemin="0" aria-valuemax="100"><span id="nextRewardFill"></span></div>
+            </div>
+          </section>
+
+          <section class="card dash-stat verified">
+            <svg class="stat-icon" viewBox="0 0 48 48" aria-hidden="true">
+              <circle cx="24" cy="24" r="22" fill="var(--ok-soft)"/>
+              <path d="M24 10.5 34 14.5v8.2c0 6.6-4.2 11.9-10 14.3-5.8-2.4-10-7.7-10-14.3v-8.2z" fill="none" stroke="var(--ok)" stroke-width="2.4" stroke-linejoin="round"/>
+              <path d="m19 23.5 3.6 3.6 6.6-7" fill="none" stroke="var(--ok)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <div>
+              <p class="stat-label">Verified</p>
+              <p class="stat-value" id="statVerified">0</p>
+              <p class="stat-hint" id="statVerifiedHint"></p>
+            </div>
+          </section>
+
+          <section class="card dash-stat pending">
+            <svg class="stat-icon" viewBox="0 0 48 48" aria-hidden="true">
+              <circle cx="24" cy="24" r="22" fill="var(--warn-soft)"/>
+              <path d="M16.5 11.5h15M16.5 36.5h15M18 11.5c0 6 3 8.4 6 12.5-3 4.1-6 6.5-6 12.5M30 11.5c0 6-3 8.4-6 12.5 3 4.1 6 6.5 6 12.5" fill="none" stroke="var(--warn)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M20.5 33.5c1.2-2.2 2.4-3.3 3.5-3.3s2.3 1.1 3.5 3.3z" fill="var(--warn)"/>
+            </svg>
+            <div>
+              <p class="stat-label">Pending review</p>
+              <p class="stat-value" id="statPending">0</p>
+              <p class="stat-hint" id="statPendingHint"></p>
+            </div>
+          </section>
         </div>
 
-        <div class="card">
-          <h3>My contributions</h3>
+        <section class="card dash-earn" aria-labelledby="earnTitle">
+          <h3 id="earnTitle">How you earn points</h3>
+          <ol class="earn-steps">
+            <li><span class="earn-num">1</span><div><strong>Submit an event</strong><p class="muted small">Paste a public link to an upcoming Malaysian tech event.</p></div></li>
+            <li><span class="earn-num">2</span><div><strong>We check it</strong><p class="muted small">Reviewers confirm the date, organiser and that it isn't a duplicate.</p></div></li>
+            <li><span class="earn-num">3</span><div><strong>Get <span class="pts">+50 pts</span></strong><p class="muted small">Verified events go live in Explore and Community.</p></div></li>
+          </ol>
+        </section>
+
+        <section class="card">
+          <div class="contrib-head">
+            <h3>My contributions</h3>
+            <div class="contrib-filters" id="contribFilters" role="group" aria-label="Filter contributions"></div>
+          </div>
           <div class="list" id="contribList"></div>
-        </div>
-
+        </section>
       </div>
     </section>
 
     <section id="view-rewards" class="view hidden">
-      <div class="row-between rewards-heading">
-        <div><p class="eyebrow">Contributor rewards</p><h2>Quality rewards</h2><p class="muted small">Redeem your points for community perks.</p></div>
-        <p class="card reward-balance"><span class="muted small">Your balance</span><strong id="rewardPoints">0 points</strong></p>
+      <div class="shop-head">
+        <h2>Rewards shop</h2>
+        <div class="shop-head-tools">
+          <label class="shop-search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <span class="visually-hidden">Search events</span>
+            <input type="search" id="rewardSearch" placeholder="Search events" autocomplete="off" />
+          </label>
+          <span class="shop-balance" title="Your points balance">
+            <svg class="coin" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m12 6.8 1.6 3.3 3.6.5-2.6 2.5.6 3.6-3.2-1.7-3.2 1.7.6-3.6-2.6-2.5 3.6-.5z"/></svg>
+            <strong id="rewardPoints">0</strong><span class="visually-hidden"> points</span>
+          </span>
+        </div>
       </div>
-      <div class="reward-grid" id="rewardGallery"></div>
+
+      <div class="shop-layout" id="shopLayout">
+        <div class="shop-main">
+          <div class="shop-toolbar">
+            <p class="muted small" id="rewardCount" aria-live="polite"></p>
+            <label class="shop-sort">Sort by
+              <select id="rewardSort">
+                <option value="recommended">Recommended</option>
+                <option value="soonest">Date: soonest first</option>
+                <option value="low">Points: low to high</option>
+                <option value="high">Points: high to low</option>
+                <option value="az">Name: A to Z</option>
+              </select>
+            </label>
+            <button type="button" class="btn shop-filter-toggle" id="toggleFilters" aria-controls="shopFilters" aria-expanded="true">
+              <span id="toggleFiltersText">Hide filters</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+            </button>
+          </div>
+          <div class="shop-hero" id="shopHero" aria-roledescription="carousel" aria-label="Featured events"></div>
+          <div class="shop-grid" id="rewardGallery"></div>
+        </div>
+
+        <aside class="shop-filters" id="shopFilters" aria-label="Filter events">
+          <fieldset>
+            <legend>Big names</legend>
+            <div id="filterBrands"></div>
+          </fieldset>
+          <fieldset>
+            <legend>Period</legend>
+            <div class="shop-chips" id="filterPeriods"></div>
+          </fieldset>
+          <fieldset>
+            <legend>State</legend>
+            <div class="shop-chips" id="filterStates"></div>
+          </fieldset>
+          <fieldset>
+            <legend>Show only</legend>
+            <label class="shop-check"><input type="checkbox" data-show="afford" /> <span>Can redeem now</span></label>
+            <label class="shop-check"><input type="checkbox" data-show="owned" /> <span>Redeemed by me</span></label>
+          </fieldset>
+          <button type="button" class="btn small shop-clear" id="clearFilters" hidden>Clear all filters</button>
+        </aside>
+      </div>
     </section>
   </main>
 
@@ -285,9 +422,10 @@
         <button class="icon-btn" data-close aria-label="Close dialog">&times;</button>
       </div>
       <form id="contribForm" class="form">
-        <button type="button" class="btn small" id="fillContributionSample">Fill sample data</button>
-        <label for="cLink">Event link</label>
-        <input id="cLink" type="url" required placeholder="Paste a public event or social post link" />
+        <p class="muted small contrib-form-intro">Use the public Luma event page link and copy the details shown there. Listings are reviewed before they appear publicly.</p>
+        <label for="cLink">Public event page link</label>
+        <input id="cLink" type="url" required placeholder="https://lu.ma/your-event" aria-describedby="cLinkHint" />
+        <p id="cLinkHint" class="muted small field-hint">A Luma event page works best. Other public event pages are accepted too.</p>
         <label for="cTitle">Event name</label>
         <input id="cTitle" type="text" required placeholder="e.g. Build With AI KL" />
         <div class="two-col tight">

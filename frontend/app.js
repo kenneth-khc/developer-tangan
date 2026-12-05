@@ -83,6 +83,7 @@ function closeModal() {
   if (!activeModal) return;
   activeModal.classList.add("hidden");
   activeModal = null;
+  shop.detail = null;
   document.body.style.overflow = "";
   document.querySelector("main").inert = false;
   document.querySelector("header").inert = false;
@@ -96,14 +97,34 @@ function showDetail(title, content) {
   openModal("detailModal");
 }
 
-function recognizeProfile(value) {
+// ---- Analyze ---------------------------------------------------------------------------------------------------
+// Runs entirely in the browser: a sample analysis adapts one of the canned assessments in data.js to the profiles
+// and job you enter (evidence only from platforms you listed, tiers lowered for what's missing).
+
+const RESUME_MAX_BYTES = 5 * 1024 * 1024;
+const onHost = (hostname, host) => hostname === host || hostname.endsWith(`.${host}`);
+const safeUrl = (url) => (/^https?:\/\//i.test(url || "") ? url : "");
+let resumeFile = null;
+let analysisRunning = false;
+
+function profileHost(value) {
   try {
     const url = new URL(/^[a-z][a-z\d+.-]*:/i.test(value) ? value : `https://${value}`);
     if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) return null;
-    return MOCK.platforms.find((platform) => url.hostname === platform.host || url.hostname.endsWith(`.${platform.host}`)) || null;
+    return url;
   } catch {
     return null;
   }
+}
+
+function recognizeProfile(value) {
+  const url = profileHost(value);
+  return url ? MOCK.platforms.find((platform) => onHost(url.hostname, platform.host)) || null : null;
+}
+
+function retiredProfile(value) {
+  const url = profileHost(value);
+  return url ? MOCK.retired_platforms.find((platform) => platform.hosts.some((host) => onHost(url.hostname, host))) || null : null;
 }
 
 function profileLines() {
@@ -111,24 +132,166 @@ function profileLines() {
 }
 
 function renderPlatforms() {
-  const detected = [...new Set(profileLines().map(recognizeProfile).filter(Boolean).map((platform) => platform.name))];
-  $("platformsList").innerHTML = MOCK.platforms.map((platform) => `<li class="${detected.includes(platform.name) ? "on" : ""}"><span class="platform-name">${platform.icon ? `<img class="platform-logo" src="assets/platforms/${escapeHTML(platform.icon)}" alt="" loading="lazy">` : `<span class="platform-logo badge" aria-hidden="true">CTF</span>`}<span>${escapeHTML(platform.name)}</span></span><span class="dot" aria-hidden="true"></span></li>`).join("");
-  $("detected").innerHTML = detected.map((name) => `<span class="chip ok">${escapeHTML(name)} · recognized</span>`).join("");
-  const unsupported = profileLines().filter((line) => !recognizeProfile(line)).length;
-  if (unsupported) $("detected").insertAdjacentHTML("beforeend", `<span class="chip bad">${unsupported} unrecognized ${unsupported === 1 ? "link" : "links"}</span>`);
+  const lines = profileLines();
+  const detected = [...new Set(lines.map(recognizeProfile).filter(Boolean).map((platform) => platform.name))];
+  const retired = [...new Map(lines.map(retiredProfile).filter(Boolean).map((platform) => [platform.name, platform])).values()];
+  const unrecognized = lines.filter((line) => !recognizeProfile(line) && !retiredProfile(line)).length;
+  $("platformsList").innerHTML = MOCK.platforms.map((platform) => `<li class="${detected.includes(platform.name) ? "on" : ""}"><span class="platform-name">${platform.icon ? `<img class="platform-logo" src="assets/platforms/${escapeHTML(platform.icon)}" alt="" loading="lazy">` : `<span class="platform-logo badge" aria-hidden="true">${escapeHTML(platform.name.slice(0, 2))}</span>`}<span>${escapeHTML(platform.name)}</span></span><span class="dot" aria-hidden="true"></span></li>`).join("");
+  $("detected").innerHTML = [
+    ...detected.map((name) => `<span class="chip ok">✓ ${escapeHTML(name)}</span>`),
+    ...retired.map((platform) => `<span class="chip warn" title="${escapeHTML(platform.message)}">${escapeHTML(platform.name)} · can't be read</span>`),
+    unrecognized ? `<span class="chip bad">${unrecognized} unrecognized ${unrecognized === 1 ? "link" : "links"}</span>` : ""
+  ].join("");
+  $("profileRetired").innerHTML = retired.map((platform) => escapeHTML(platform.message)).join("<br>");
+  $("profileRetired").classList.toggle("hidden", !retired.length);
 }
 
-function pickAssessment(text) {
-  if (/machine learning|\bml\b|\bai\b|data scien|artificial intelligence|model|pandas/i.test(text)) return MOCK.assessments.ml;
-  if (/cyber|security|\bsoc\b|\bsiem\b|blue.team|ctf/i.test(text)) return MOCK.assessments.security;
-  if (/frontend|front.end|react|\bui\b|\bcss\b|accessibility/i.test(text)) return MOCK.assessments.web;
-  return MOCK.assessments.backend;
+function pickResume(file) {
+  showError("analysisError", "");
+  if (!file) return setResume(null);
+  if (!/\.(pdf|txt)$/i.test(file.name)) return showError("analysisError", "Your resume must be a PDF or .txt file.");
+  if (file.size > RESUME_MAX_BYTES) return showError("analysisError", "Your resume is over 5 MB. Export a smaller PDF and try again.");
+  setResume(file);
+}
+
+function setResume(file) {
+  resumeFile = file;
+  if (!file) $("resume").value = "";
+  $("resumeName").textContent = file ? file.name : "";
+  $("resumeSize").textContent = file ? `${Math.ceil(file.size / 1024)} KB` : "";
+  $("resumeAttached").classList.toggle("hidden", !file);
+  $("resumeDrop").classList.toggle("hidden", Boolean(file));
+}
+
+// Mirrors STAGES in backend/app/pipeline.py.
+const ANALYSIS_STAGES = [
+  ["scrape", "Fetching your public profiles…"],
+  ["understand", "Reading the job requirements…"],
+  ["index", "Indexing your evidence…"],
+  ["assess", "Matching evidence to each requirement…"],
+  ["projects", "Designing projects for your gaps…"],
+  ["resources", "Picking learning resources…"],
+  ["jobs", "Finding jobs that fit you today…"]
+];
+const ANALYSIS_TOPICS = [
+  ["ml", /\b(machine learning|ml|ai|data|models?|pandas|python|pytorch|tensorflow|scikit|llms?|nlp)\b/gi],
+  ["web", /\b(front[- ]?end|react|vue|angular|css|html|ui|ux|accessib\w*|javascript|typescript|next\.?js)\b/gi],
+  ["backend", /\b(back[- ]?end|apis?|rest|node(\.js)?|express|sql|postgres\w*|databases?|microservices?|auth\w*)\b/gi],
+  ["security", /\b(security|cyber\w*|soc|siem|incidents?|threats?|pen(etration)?[- ]?test\w*|ctfs?|forensics?|vulnerabilit\w*)\b/gi]
+];
+const SAMPLE_HANDLE = /\/(aisyah-dev|aisyahr|aisyah)(?=\/|$)/;
+const EVIDENCE_SOURCE_KINDS = { GitHub: "repo", GitLab: "repo", Kaggle: "notebook" };
+const EVIDENCE_KINDS = { code: "Code", config: "Config", repo: "README", profile: "Profile", notebook: "Notebook", resume: "Resume" };
+const CODE_KINDS = new Set(["code", "config"]);
+const SENIORITY = {
+  entry: { label: "Entry-level role", note: "Close the gaps to move every requirement up a tier." },
+  mid: { label: "Mid-level role", note: "Mid-level roles expect real, non-trivial use beyond tutorials." },
+  senior: { label: "Senior / specialized role", note: "Senior roles expect production depth and ownership." }
+};
+
+function pickAssessment(job, platforms) {
+  const scores = ANALYSIS_TOPICS.map(([key, pattern]) => [key, job.match(pattern)?.length ?? 0]);
+  if (platforms.includes("CTFtime")) scores.find(([key]) => key === "security")[1] += 2;
+  const [best] = scores.reduce((top, entry) => (entry[1] > top[1] ? entry : top));
+  return MOCK.assessments[best] || MOCK.assessments.ml;
+}
+
+function roleTitle(job, fallback) {
+  const first = job.trim().split("\n")[0].trim();
+  if (!first || /^https?:\/\//i.test(first)) return fallback;
+  const title = first.split(/\s+[—–|-]\s+/)[0].replace(/^(role|position|title):\s*/i, "").trim();
+  return title.length >= 3 && title.length <= 80 ? title : fallback;
+}
+
+function seniorityOf(job) {
+  if (/\b(senior|lead|principal|staff|head of)\b/i.test(job)) return "senior";
+  if (/\b(mid[- ]?level|intermediate|[3-5]\+?\s*years)\b/i.test(job)) return "mid";
+  return "entry";
+}
+
+const lowerFirst = (text) => text.charAt(0).toLowerCase() + text.slice(1);
+
+function sampleNextSteps(tier, requirement) {
+  if (tier === 3) return ["Show depth: add measurable results (tests, benchmarks or metrics) that show depth."];
+  if (tier === 2) return [`Close the gap: extend your existing work so it fully shows you can ${lowerFirst(requirement)}.`];
+  return [
+    `Build evidence: ship a small public project where you ${lowerFirst(requirement)}.`,
+    "Document it: a README that explains the approach and how to run it."
+  ];
+}
+
+// Same shape as the backend's AssessmentResult (see CLAUDE.md, "Result contract").
+function buildSampleResult({ profiles, job, resume }) {
+  const urls = profiles.split("\n").map((line) => line.trim()).filter(Boolean).map(profileHost).filter(Boolean);
+  const profileFor = new Map();
+  for (const url of urls) {
+    const platform = MOCK.platforms.find((item) => onHost(url.hostname, item.host));
+    if (platform && !profileFor.has(platform.name)) profileFor.set(platform.name, url);
+  }
+  const warnings = MOCK.retired_platforms.filter((platform) => urls.some((url) => platform.hosts.some((host) => onHost(url.hostname, host)))).map((platform) => platform.message);
+  if (resume) warnings.push(`Sample mode doesn't read resumes, so ${resume.name} wasn't used as evidence.`);
+
+  const template = pickAssessment(job, [...profileFor.keys()]);
+  const skills = template.skills.map((skill) => {
+    const evidence = skill.evidence.flatMap((item) => {
+      const profile = profileFor.get(item.source);
+      if (!profile) return [];
+      const handle = profile.pathname.split("/").filter(Boolean).at(-1);
+      const url = handle && SAMPLE_HANDLE.test(item.url) ? item.url.replace(SAMPLE_HANDLE, `/${handle}`) : profile.href;
+      return [{ ...item, url, kind: item.kind || EVIDENCE_SOURCE_KINDS[item.source] || "profile" }];
+    });
+    const missing = skill.evidence.length - evidence.length;
+    const tier = Math.max(1, skill.tier - missing);
+    const coverage = !missing ? skill.coverage : evidence.length ? `${evidence.length} of ${skill.evidence.length} sources found in your profiles` : "No matching evidence";
+    return { ...skill, tier, coverage, evidence, next_steps: skill.next_steps || sampleNextSteps(tier, skill.requirement) };
+  });
+  return {
+    warnings,
+    result: {
+      ...template,
+      title: roleTitle(job, template.title),
+      seniority: seniorityOf(job),
+      skills,
+      jobs: template.jobs.map((item) => ({ ...item, url: "", via: "Sample listing" }))
+    }
+  };
+}
+
+function renderProgress(current) {
+  const done = Math.min(current, ANALYSIS_STAGES.length);
+  $("loadingText").textContent = ANALYSIS_STAGES[current]?.[1] || "Finishing up…";
+  $("loadingCount").textContent = `${done}/${ANALYSIS_STAGES.length}`;
+  $("loadingBar").style.width = `${Math.max(4, (done / ANALYSIS_STAGES.length) * 100)}%`;
+  $("loadingStages").innerHTML = ANALYSIS_STAGES.map(([key, label], index) => `<li class="${index < current ? "done" : index === current ? "running" : ""}" data-stage="${key}">${escapeHTML(label)}</li>`).join("");
+}
+
+async function runAnalysis(input) {
+  if (analysisRunning) return;
+  analysisRunning = true;
+  showError("analysisError", "");
+  $("analyzeSubmit").disabled = true;
+  $("fillSample").disabled = true;
+  $("resumeRemove").disabled = true;
+  $("results").classList.add("hidden");
+  $("loading").classList.remove("hidden");
+  for (let stage = 0; stage < ANALYSIS_STAGES.length; stage++) {
+    renderProgress(stage);
+    await new Promise((resolve) => setTimeout(resolve, 350 + Math.random() * 300));
+  }
+  const { result, warnings } = buildSampleResult(input);
+  renderAssessment(result, warnings, true);
+  $("loading").classList.add("hidden");
+  $("analyzeSubmit").disabled = false;
+  $("fillSample").disabled = false;
+  $("resumeRemove").disabled = false;
+  analysisRunning = false;
+  if (!$("view-analyze").classList.contains("hidden")) $("results").scrollIntoView({ block: "start", behavior: "smooth" });
 }
 
 const TIERS = {
-  3: { key: "met", label: "Strong evidence" },
-  2: { key: "partial", label: "Partial evidence" },
-  1: { key: "missing", label: "Evidence gap" }
+  3: { key: "met", label: "Strong evidence", short: "Strong", color: "var(--ok)" },
+  2: { key: "partial", label: "Partial evidence", short: "Partial", color: "var(--warn)" },
+  1: { key: "missing", label: "Evidence gap", short: "Gaps", color: "var(--bad)" }
 };
 const JOB_TIERS = { 3: "Ready to apply", 2: "Nearly ready", 1: "Stretch role" };
 
@@ -136,38 +299,96 @@ function tierMarkup(tier) {
   return [1, 2, 3].map((level) => `<span class="bar-seg ${level <= tier ? `on tier-${tier}` : ""}"></span>`).join("");
 }
 
-function renderAssessment(recipe, senior) {
-  assessment = recipe;
-  const skills = recipe.skills.map((skill) => ({ ...skill, tier: senior ? Math.max(1, skill.tier - 1) : skill.tier }));
+// "<specific missing piece>: <what to build>" → bold lead-in.
+function nextStepHTML(step) {
+  const match = String(step).match(/^([^:]{3,60}):\s+(.+)$/);
+  return `<li>${match ? `<strong>${escapeHTML(match[1])}:</strong> ${escapeHTML(match[2])}` : escapeHTML(step)}</li>`;
+}
+
+function evidenceHTML(item) {
+  const kind = EVIDENCE_KINDS[item.kind];
+  const tag = kind && kind !== item.source ? `${item.source} · ${kind}` : item.source;
+  const url = safeUrl(item.url);
+  const label = url ? `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(item.label)} ↗</a>` : `<span>${escapeHTML(item.label)}</span>`;
+  const snippet = CODE_KINDS.has(item.kind) ? `<pre class="map-snippet code"><code>${escapeHTML(item.snippet)}</code></pre>` : `<p class="map-snippet">${escapeHTML(item.snippet)}</p>`;
+  return `<li class="map-row"><div class="map-source"><span class="chip">${escapeHTML(tag)}</span>${label}</div>${snippet}<p class="map-note">${escapeHTML(item.note)}</p></li>`;
+}
+
+function renderAssessment(result, warnings = [], sample = false) {
+  assessment = result;
+  const { skills } = result;
   const total = skills.reduce((sum, skill) => sum + skill.tier, 0);
   const overall = total >= skills.length * 2.5 ? 3 : total >= skills.length * 1.5 ? 2 : 1;
   const counts = [3, 2, 1].map((tier) => skills.filter((skill) => skill.tier === tier).length);
+  const level = SENIORITY[result.seniority] || SENIORITY.entry;
+  $("sampleNotice").classList.toggle("hidden", !sample);
+  $("analysisWarningList").innerHTML = warnings.map((warning) => `<li>${escapeHTML(warning)}</li>`).join("");
+  $("analysisWarnings").classList.toggle("hidden", !warnings.length);
   $("tierMarkLabel").textContent = TIERS[overall].label;
-  $("tierMark").className = `tier-mark t${overall}`;
+  $("tierMark").className = `tier-ring t${overall}`;
+  $("tierMark").style.setProperty("--pct", `${(overall / 3) * 100}%`);
   $("tierMark").setAttribute("role", "img");
   $("tierMark").setAttribute("aria-label", `Overall tier: ${TIERS[overall].label}`);
-  $("roleLevel").textContent = senior ? "Senior / specialized role" : "Entry-level role";
-  $("roleTitle").textContent = `${senior ? "Senior " : "Junior "}${recipe.title}`;
-  $("scoreSummary").textContent = `${counts[0]} strong, ${counts[1]} partial and ${counts[2]} gap${counts[2] === 1 ? "" : "s"} across ${skills.length} requirements. ${senior ? "Senior roles expect production depth and ownership." : "Close the gaps to move every requirement up a tier."}`;
+  $("roleLevel").textContent = level.label;
+  $("roleTitle").textContent = result.title;
+  $("scoreSummary").textContent = `${counts[0]} strong, ${counts[1]} partial and ${counts[2]} gap${counts[2] === 1 ? "" : "s"} across ${skills.length} requirements. ${level.note}`;
+  $("tierCounts").innerHTML = [3, 2, 1].map((tier, index) => `<div class="tier-count t${tier}"><strong>${counts[index]}</strong><span>${TIERS[tier].short}</span></div>`).join("");
   $("reqList").innerHTML = skills.map((skill) => {
     const evidence = skill.evidence || [];
+    const steps = skill.next_steps || [];
     const rows = evidence.length
-      ? evidence.map((item) => `<li class="map-row"><div class="map-source"><span class="chip">${escapeHTML(item.source)}</span><a href="${escapeHTML(item.url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(item.label)}</a></div><p class="map-snippet">${escapeHTML(item.snippet)}</p><p class="map-note">${escapeHTML(item.note)}</p></li>`).join("")
+      ? evidence.map(evidenceHTML).join("")
       : `<li class="map-empty"><strong>No evidence in the profile.</strong> Build an artifact that directly answers this requirement.</li>`;
     return `<details class="req">
-      <summary class="req-head"><span class="req-name">${escapeHTML(skill.name)}</span><span class="req-sub">${escapeHTML(skill.coverage)}</span><span class="badge ${TIERS[skill.tier].key}">${TIERS[skill.tier].label}</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+      <summary class="req-head"><span class="req-title"><span class="req-name">${escapeHTML(skill.name)}</span><span class="req-sub">${escapeHTML(skill.coverage)}</span></span><span class="tier-bar inline ${TIERS[skill.tier].key}" role="img" aria-label="Tier ${skill.tier} of 3">${tierMarkup(skill.tier)}</span><span class="badge ${TIERS[skill.tier].key}">${TIERS[skill.tier].label}</span><span class="chevron" aria-hidden="true">⌄</span></summary>
       <div class="req-body">
-        <div class="tier-bar ${TIERS[skill.tier].key}" role="img" aria-label="Tier ${skill.tier} of 3">${tierMarkup(skill.tier)}</div>
         <div class="map-req"><span class="map-label">Role requirement</span><p>${escapeHTML(skill.requirement)}</p></div>
+        ${steps.length ? `<div class="map-steps"><span class="map-label">${skill.tier === 3 ? "To go further" : "What to address"}</span><ul>${steps.map(nextStepHTML).join("")}</ul></div>` : ""}
         <span class="map-label">Evidence from public profile</span>
         <ol class="map-list">${rows}</ol>
       </div>
     </details>`;
   }).join("");
-  $("sub-projects").innerHTML = `<div class="grid">${recipe.projects.map((project, index) => `<article class="item"><p class="eyebrow">Build your own</p><h3 class="item-title">${escapeHTML(project.title)}</h3><p class="muted small">${escapeHTML(project.description)}</p>${chips(project.tags)}<div class="item-foot"><span class="muted">${escapeHTML(project.duration)}</span><button class="btn small" data-project="${index}">View brief</button></div></article>`).join("")}</div>`;
+  $("sub-projects").innerHTML = `<div class="grid">${result.projects.map((project, index) => `<article class="item"><p class="eyebrow">Build your own</p><h3 class="item-title">${escapeHTML(project.title)}</h3><p class="muted small">${escapeHTML(project.description)}</p>${chips(project.tags)}<div class="item-foot"><span class="muted">${escapeHTML(project.duration)}</span><button class="btn small" data-project="${index}">View brief</button></div></article>`).join("")}</div>`;
   renderUpskilling();
-  $("jobList").innerHTML = recipe.jobs.map((job, index) => `<article class="item"><span class="badge ${TIERS[job.tier].key}">${JOB_TIERS[job.tier]}</span><h3 class="item-title">${escapeHTML(job.title)}</h3><p class="item-meta">${escapeHTML(job.company)}</p><p class="item-meta">${escapeHTML(job.location)}</p><div class="item-foot"><span class="small">${escapeHTML(job.salary)}</span><button class="btn small" data-job="${index}">Details</button></div></article>`).join("");
+  $("jobList").innerHTML = result.jobs.length
+    ? result.jobs.map((job, index) => `<article class="item"><span class="badge ${TIERS[job.tier].key}">${JOB_TIERS[job.tier]}</span><h3 class="item-title">${escapeHTML(job.title)}</h3><p class="item-meta">${escapeHTML(job.company)}</p><p class="item-meta">${escapeHTML(job.location)}</p><div class="item-foot"><span class="small">${escapeHTML(job.salary)}</span><button class="btn small" data-job="${index}">Details</button></div></article>`).join("")
+    : '<p class="empty">No live job postings right now. See the notes above.</p>';
   $("results").classList.remove("hidden");
+}
+
+// Cleaned job text (see clean_description in the backend): blank lines separate blocks, bullets start with "• ".
+function formatJobText(text) {
+  const blocks = [];
+  let bullets = [];
+  const lines = String(text || "").split("\n").map((line) => line.trim());
+  const flush = () => {
+    if (bullets.length) blocks.push(`<ul>${bullets.map((item) => `<li>${escapeHTML(item)}</li>`).join("")}</ul>`);
+    bullets = [];
+  };
+  lines.forEach((line, index) => {
+    if (!line) return flush();
+    if (line.startsWith("• ")) return void bullets.push(line.slice(2));
+    flush();
+    const field = line.match(/^([A-Z][\w &/-]{1,24}):\s+(.+)$/);
+    const next = lines.slice(index + 1).find(Boolean);
+    if (field) blocks.push(`<p><strong>${escapeHTML(field[1])}:</strong> ${escapeHTML(field[2])}</p>`);
+    else if (next && line.length <= 48 && !/[.!?,;:]$/.test(line)) blocks.push(`<h5>${escapeHTML(line)}</h5>`);
+    else blocks.push(`<p>${escapeHTML(line)}</p>`);
+  });
+  flush();
+  return `<div class="job-text">${blocks.join("")}</div>`;
+}
+
+function jobDetailHTML(job) {
+  const meta = [job.location, job.schedule, job.remote ? "Remote-friendly" : "", job.posted].filter(Boolean);
+  const url = safeUrl(job.url);
+  const highlights = (job.highlights || []).map((block) => `<p class="section-label">${escapeHTML(block.title)}</p><ul class="job-highlights">${block.items.map((item) => `<li>${escapeHTML(item)}</li>`).join("")}</ul>`).join("");
+  return `<p><span class="badge ${TIERS[job.tier].key}">${JOB_TIERS[job.tier]}</span></p>
+    <p class="mt-sm"><strong>${escapeHTML(job.company)}</strong> <span class="muted small">· ${meta.map(escapeHTML).join(" · ")}</span></p>
+    ${chips([job.salary, job.via ? `via ${job.via}` : ""].filter(Boolean))}
+    ${formatJobText(job.description)}${highlights}
+    ${url ? `<p class="detail-link"><a class="btn primary" href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">View full posting ↗</a></p>` : ""}`;
 }
 
 function publicEvents() {
@@ -489,23 +710,203 @@ function login(name, email) {
   toast("Signed in as a contributor.");
 }
 
+// Levels by verified events, like map-guide programmes: each level needs more verified events than the last.
+const CONTRIBUTOR_LEVELS = [
+  { min: 0, name: "Newcomer" },
+  { min: 1, name: "Event Scout" },
+  { min: 3, name: "Community Reporter" },
+  { min: 6, name: "Community Builder" },
+  { min: 10, name: "Community Champion" }
+];
+const CONTRIBUTION_STEPS = [["submitted", "Submitted"], ["reviewing", "In review"], ["verified", "Verified"]];
+const STATUS_LABELS = { submitted: "Submitted", reviewing: "In review", verified: "Verified", rejected: "Rejected" };
+const STATUS_ICONS = {
+  verified: '<path d="m7 12.5 3.2 3.2L17 9" />',
+  rejected: '<path d="m8 8 8 8M16 8l-8 8" />',
+  reviewing: '<circle cx="11" cy="11" r="4.5" /><path d="m14.5 14.5 3.5 3.5" />',
+  submitted: '<path d="M12 7v5l3 2" />'
+};
+let contribFilter = "all";
+
+function contributionStepper(item) {
+  const reached = item.status === "rejected" ? 2 : CONTRIBUTION_STEPS.findIndex(([status]) => status === item.status);
+  return `<ol class="tracker" aria-label="Validation progress">${CONTRIBUTION_STEPS.map(([status, label], index) => {
+    const failed = item.status === "rejected" && index === 2;
+    const state = failed ? "fail" : index < reached || item.status === "verified" ? "done" : index === reached ? "current" : "";
+    return `<li class="${state}"${state === "current" ? ' aria-current="step"' : ""}><span class="tracker-dot" aria-hidden="true"></span>${failed ? "Rejected" : label}</li>`;
+  }).join("")}</ol>`;
+}
+
+function contributionRow(item) {
+  const pending = ["submitted", "reviewing"].includes(item.status);
+  const reward = item.status === "verified" ? '<span class="pts earned">+50 pts earned</span>' : pending ? '<span class="pts muted-pts">+50 pts when verified</span>' : '<span class="pts none">No points</span>';
+  return `<article class="contrib-row ${item.status}">
+    <span class="contrib-icon" aria-hidden="true"><svg viewBox="0 0 24 24">${STATUS_ICONS[item.status]}</svg></span>
+    <div class="contrib-main">
+      <div class="contrib-title-row"><p class="item-title">${escapeHTML(item.title)}</p><span class="badge ${item.status}">${STATUS_LABELS[item.status]}</span></div>
+      <p class="item-meta">${escapeHTML(item.type || "Event")} · ${escapeHTML(item.niche)} · ${escapeHTML(item.state)} · ${dateLabel(item.date)}</p>
+      ${contributionStepper(item)}
+      <p class="muted small">${escapeHTML(item.note)}</p>
+      ${item.notes ? `<p class="small">Your notes: ${escapeHTML(item.notes)}</p>` : ""}
+    </div>
+    <div class="contrib-side">${reward}${pending ? `<button class="btn small" data-review="${escapeHTML(item.id)}" title="Demo only: moves this contribution to the next validation step">Complete review</button>` : ""}</div>
+  </article>`;
+}
+
 function renderContributor() {
   $("authView").classList.toggle("hidden", Boolean(session));
   $("dashView").classList.toggle("hidden", !session);
   if (!session) return;
   $("qualityRewardsLink").classList.remove("hidden");
-  const verified = session.contributions.filter((item) => item.status === "verified").length;
-  const pending = session.contributions.filter((item) => ["submitted", "reviewing"].includes(item.status)).length;
-  $("dashName").textContent = session.name;
-  $("statPoints").textContent = session.points;
+  const groups = {
+    pending: session.contributions.filter((item) => ["submitted", "reviewing"].includes(item.status)),
+    verified: session.contributions.filter((item) => item.status === "verified"),
+    rejected: session.contributions.filter((item) => item.status === "rejected")
+  };
+  const verified = groups.verified.length;
+  const pending = groups.pending.length;
+  const levelIndex = CONTRIBUTOR_LEVELS.findLastIndex((level) => verified >= level.min);
+  const level = CONTRIBUTOR_LEVELS[levelIndex];
+  const nextLevel = CONTRIBUTOR_LEVELS[levelIndex + 1];
+  $("dashName").textContent = `Welcome back, ${session.name}`;
+  $("dashAvatar").textContent = session.name.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase();
+  $("dashLevel").innerHTML = `<span class="level-pill">Level ${levelIndex + 1} · ${escapeHTML(level.name)}</span>${nextLevel ? `<span class="muted small">${nextLevel.min - verified} more verified ${nextLevel.min - verified === 1 ? "event" : "events"} to reach ${escapeHTML(nextLevel.name)}</span>` : '<span class="muted small">Top level reached</span>'}`;
+
+  $("statPoints").textContent = session.points.toLocaleString();
+  const next = MOCK.rewards.filter((reward) => !session.redeemed.some((item) => item.id === reward.id)).sort((x, y) => x.cost - y.cost).find((reward) => reward.cost > session.points);
+  const affordable = MOCK.rewards.filter((reward) => reward.cost <= session.points && !session.redeemed.some((item) => item.id === reward.id)).length;
+  const pct = next ? Math.round((session.points / next.cost) * 100) : 100;
+  $("nextRewardText").textContent = next ? `${next.cost - session.points} pts to ${next.title}` : "You can afford every reward";
+  $("nextRewardCount").textContent = next ? `${session.points} / ${next.cost}` : "";
+  $("nextRewardFill").style.width = `${pct}%`;
+  $("nextRewardBar").setAttribute("aria-valuenow", String(pct));
   $("statVerified").textContent = verified;
+  $("statVerifiedHint").textContent = `${verified * 50} pts earned from events${affordable ? ` · ${affordable} reward${affordable === 1 ? "" : "s"} ready to redeem` : ""}`;
   $("statPending").textContent = pending;
-  $("contribList").innerHTML = session.contributions.map((item) => {
-    const statuses = ["submitted", "reviewing", "verified"];
-    const index = statuses.indexOf(item.status);
-    const steps = statuses.map((status, stepIndex) => `<span class="step ${item.status === "rejected" ? (stepIndex === 2 ? "fail" : "done") : stepIndex < index || item.status === "verified" ? "done" : stepIndex === index ? "current" : ""}">${item.status === "rejected" && stepIndex === 2 ? "Rejected" : status[0].toUpperCase() + status.slice(1)}</span>`).join("");
-    return `<article class="list-row contribution-row"><div class="left"><p class="item-title">${escapeHTML(item.title)}</p><p class="item-meta">${escapeHTML(item.niche)} · ${escapeHTML(item.state)} · ${dateLabel(item.date)}</p><div class="steps" aria-label="Validation progress">${steps}</div><p class="muted small field-hint">${escapeHTML(item.note)}</p>${item.notes ? `<p class="small field-hint">Your notes: ${escapeHTML(item.notes)}</p>` : ""}</div><div class="contribution-actions"><span class="badge ${item.status}">${item.status[0].toUpperCase() + item.status.slice(1)}</span>${["submitted", "reviewing"].includes(item.status) ? `<button class="btn small" data-review="${escapeHTML(item.id)}">Complete review</button>` : ""}</div></article>`;
-  }).join("");
+  $("statPendingHint").textContent = pending ? `Up to ${pending * 50} pts once verified` : "Nothing waiting. Submit an event!";
+
+  const filters = [["all", "All", session.contributions.length], ["pending", "Pending", pending], ["verified", "Verified", verified], ["rejected", "Rejected", groups.rejected.length]];
+  $("contribFilters").innerHTML = filters.map(([key, label, count]) => `<button type="button" data-contrib-filter="${key}" aria-pressed="${contribFilter === key}">${label} <span>${count}</span></button>`).join("");
+  const shown = contribFilter === "all" ? session.contributions : groups[contribFilter];
+  $("contribList").innerHTML = shown.map(contributionRow).join("") || (session.contributions.length
+    ? `<p class="empty">No ${contribFilter} contributions.</p>`
+    : '<div class="contrib-empty"><p><strong>No contributions yet.</strong></p><p class="muted small">Share an upcoming event to earn your first 50 points.</p><button class="btn primary small" data-open-contribute>+ New contribution</button></div>');
+}
+
+// Rewards shop: tech event tickets in a featured carousel, a filterable card grid and a filter sidebar, like an online item shop.
+const REWARD_ICONS = {
+  coffee: '<path d="M5 9h11v5a5 5 0 0 1-5 5H10a5 5 0 0 1-5-5z"/><path d="M16 10h1.5a2.5 2.5 0 0 1 0 5H16M8 3.5c-.6.8-.6 1.7 0 2.5M11.5 3.5c-.6.8-.6 1.7 0 2.5"/>',
+  cup: '<path d="M6 8h12l-1.4 12H7.4z"/><path d="M5 8h14M12 8l2-5h3"/><circle cx="10" cy="16.5" r=".9"/><circle cx="13.5" cy="15" r=".9"/><circle cx="12" cy="18" r=".9"/>',
+  bowl: '<path d="M3 11h18a9 9 0 0 1-18 0z"/><path d="M8 7c0-1 1-1.5 1-2.5M12 7c0-1 1-1.5 1-2.5M16 7c0-1 1-1.5 1-2.5"/>',
+  book: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20M9 8h7M9 11.5h5"/>',
+  medal: '<circle cx="12" cy="15" r="6"/><path d="m8 3 2.5 6M16 3l-2.5 6"/><path d="m12 12 .9 1.9 2.1.3-1.5 1.5.4 2.1-1.9-1-1.9 1 .4-2.1-1.5-1.5 2.1-.3z"/>',
+  star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
+  cloud: '<path d="M7 18a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 9.5a4.3 4.3 0 0 1-.5 8.5z"/>',
+  cpu: '<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/>',
+  ticket: '<path d="M3 8a2 2 0 0 0 0 4v0a2 2 0 0 1 0 4v2h18v-2a2 2 0 0 1 0-4 2 2 0 0 0 0-4V6H3z"/><path d="M14 6v12" stroke-dasharray="2 2"/>',
+  gamepad: '<path d="M7 8h10a5 5 0 0 1 4.6 7l-.6 1.6a2.4 2.4 0 0 1-4 .7L15 15H9l-2 2.3a2.4 2.4 0 0 1-4-.7L2.4 15A5 5 0 0 1 7 8z"/><path d="M7.5 10.5v3M6 12h3"/><circle cx="16" cy="11" r=".9"/><circle cx="18" cy="13" r=".9"/>',
+  people: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.5A5 5 0 0 1 21 19.5"/>',
+  sticker: '<path d="M20 12V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h6z"/><path d="M20 12h-5a3 3 0 0 0-3 3v5"/><circle cx="9" cy="9.5" r="1"/><path d="M8 14c1.5 1.3 3.5 1.3 5 0"/>',
+  shirt: '<path d="M8 3h8l5 4-2.5 3.5L16 9v12H8V9l-2.5 1.5L3 7z"/><path d="M9.5 3a2.5 2.5 0 0 0 5 0"/>',
+  code: '<path d="m8 7-5 5 5 5M16 7l5 5-5 5M13.5 4l-3 16"/>',
+  keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6"/>',
+};
+const rewardIcon = (key, cls = "") => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${REWARD_ICONS[key] || REWARD_ICONS.star}</svg>`;
+const COIN_SVG = '<svg class="coin" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m12 6.8 1.6 3.3 3.6.5-2.6 2.5.6 3.6-3.2-1.7-3.2 1.7.6-3.6-2.6-2.5 3.6-.5z"/></svg>';
+const shop = { brands: new Set(), periods: new Set(), states: new Set(), show: new Set(), query: "", sort: "recommended", hero: 0, filtersHidden: null, detail: null };
+
+const isRedeemed = (reward) => session.redeemed.some((item) => item.id === reward.id);
+const eventDate = (reward, options = { day: "numeric", month: "short", year: "numeric" }) => new Date(`${reward.date}T00:00:00`).toLocaleDateString("en-MY", options);
+const periodKey = (reward) => reward.date.slice(0, 7);
+const periodLabel = (key) => new Date(`${key}-01T00:00:00`).toLocaleDateString("en-MY", { month: "short", year: "numeric" });
+const uniqueSorted = (values) => [...new Set(values)].sort();
+
+function shopFilterCount() {
+  return shop.brands.size + shop.periods.size + shop.states.size + shop.show.size;
+}
+
+function filteredRewards() {
+  const query = shop.query.trim().toLowerCase();
+  const shown = MOCK.rewards.filter((reward) => {
+    if (shop.brands.size && !shop.brands.has(reward.organizer)) return false;
+    if (shop.periods.size && !shop.periods.has(periodKey(reward))) return false;
+    if (shop.states.size && !shop.states.has(reward.state)) return false;
+    if (shop.show.has("afford") && (isRedeemed(reward) || reward.cost > session.points)) return false;
+    if (shop.show.has("owned") && !isRedeemed(reward)) return false;
+    return !query || `${reward.title} ${reward.organizer} ${reward.state}`.toLowerCase().includes(query);
+  });
+  // Recommended: tickets you can redeem now first, then those you are closest to, then those you already own; soonest first within each.
+  const rank = (reward) => (isRedeemed(reward) ? 2 : reward.cost <= session.points ? 0 : 1);
+  const sorters = {
+    recommended: (a, b) => rank(a) - rank(b) || a.date.localeCompare(b.date),
+    soonest: (a, b) => a.date.localeCompare(b.date),
+    low: (a, b) => a.cost - b.cost,
+    high: (a, b) => b.cost - a.cost,
+    az: (a, b) => a.title.localeCompare(b.title),
+  };
+  return shown.sort(sorters[shop.sort] || sorters.recommended);
+}
+
+function rewardPrice(reward) {
+  if (isRedeemed(reward)) return '<span class="shop-price owned">Ticket redeemed</span>';
+  const short = reward.cost - session.points;
+  return `<span class="shop-price${short > 0 ? " locked" : ""}">${COIN_SVG}${reward.cost}${short > 0 ? `<small>${short} more needed</small>` : ""}</span>`;
+}
+
+const PIN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>';
+const CAL_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>';
+
+function rewardCard(reward) {
+  const [day, month] = [eventDate(reward, { day: "numeric" }), eventDate(reward, { month: "short" })];
+  return `<button type="button" class="shop-card" style="--h:${reward.hue}" data-reward-open="${escapeHTML(reward.id)}">
+    <span class="shop-art" aria-hidden="true">${rewardIcon(reward.icon, "shop-art-icon")}</span>
+    <span class="shop-date" aria-hidden="true"><strong>${escapeHTML(day)}</strong>${escapeHTML(month)}</span>
+    ${isRedeemed(reward) ? '<span class="shop-tags"><span class="shop-tag owned">✓ Owned</span></span>' : ""}
+    <span class="shop-card-body"><span class="shop-card-type">${escapeHTML(reward.organizer)}</span><strong>${escapeHTML(reward.title)}</strong>
+      <span class="shop-meta">${CAL_SVG}${escapeHTML(eventDate(reward))}</span><span class="shop-meta">${PIN_SVG}${escapeHTML(reward.state)}</span>${rewardPrice(reward)}</span>
+  </button>`;
+}
+
+function renderShopHero() {
+  const featured = MOCK.rewards.filter((reward) => reward.featured);
+  if (!featured.length) return void ($("shopHero").hidden = true);
+  shop.hero = (shop.hero + featured.length) % featured.length;
+  const reward = featured[shop.hero];
+  const multi = featured.length > 1;
+  $("shopHero").style.setProperty("--h", reward.hue);
+  $("shopHero").innerHTML = `
+    <div class="shop-hero-copy" aria-live="polite">
+      <span class="shop-hero-kicker">Featured · ${escapeHTML(reward.organizer)}</span>
+      <h3>${escapeHTML(reward.title)}</h3>
+      <p>${escapeHTML(eventDate(reward, { weekday: "short", day: "numeric", month: "short", year: "numeric" }))} · ${escapeHTML(reward.state)}</p>
+      <button type="button" class="btn shop-hero-cta" data-reward-open="${escapeHTML(reward.id)}">${COIN_SVG}${reward.cost} pts · Get ticket</button>
+    </div>
+    <span class="shop-hero-art" aria-hidden="true">${rewardIcon(reward.icon)}</span>
+    ${multi ? `<button type="button" class="shop-hero-nav prev" data-hero="-1" aria-label="Previous featured event"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+    <button type="button" class="shop-hero-nav next" data-hero="1" aria-label="Next featured event"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+    <span class="shop-hero-dots">${featured.map((item, index) => `<button type="button" data-hero-go="${index}" aria-label="Show ${escapeHTML(item.title)}" ${index === shop.hero ? 'aria-current="true"' : ""}></button>`).join("")}</span>` : ""}`;
+}
+
+function renderShopFilters() {
+  const count = (test) => MOCK.rewards.filter(test).length;
+  $("filterBrands").innerHTML = uniqueSorted(MOCK.rewards.map((reward) => reward.organizer)).map((brand) =>
+    `<label class="shop-check"><input type="checkbox" data-brand="${escapeHTML(brand)}" ${shop.brands.has(brand) ? "checked" : ""} /> <span>${escapeHTML(brand)}</span><span class="shop-check-count">${count((reward) => reward.organizer === brand)}</span></label>`).join("");
+  $("filterPeriods").innerHTML = uniqueSorted(MOCK.rewards.map(periodKey)).map((key) =>
+    `<button type="button" class="shop-chip" data-period="${key}" aria-pressed="${shop.periods.has(key)}">${CAL_SVG}${escapeHTML(periodLabel(key))}</button>`).join("");
+  const states = MOCK.states.filter((state) => MOCK.rewards.some((reward) => reward.state === state));
+  $("filterStates").innerHTML = states.map((state) =>
+    `<button type="button" class="shop-chip" data-state-chip="${escapeHTML(state)}" aria-pressed="${shop.states.has(state)}">${PIN_SVG}${escapeHTML(state)}</button>`).join("");
+  document.querySelectorAll("#shopFilters [data-show]").forEach((input) => { input.checked = shop.show.has(input.dataset.show); });
+}
+
+function renderShopGrid() {
+  const shown = filteredRewards();
+  const active = shopFilterCount();
+  $("rewardCount").textContent = `${shown.length} of ${MOCK.rewards.length} event tickets`;
+  $("clearFilters").hidden = !active && !shop.query;
+  $("toggleFiltersText").textContent = `${shop.filtersHidden ? "Show" : "Hide"} filters${active ? ` (${active})` : ""}`;
+  $("rewardGallery").innerHTML = shown.map(rewardCard).join("") || `<div class="shop-empty"><p><strong>No event tickets match.</strong></p><p class="muted small">Try another state, period or organiser.</p><button type="button" class="btn small" data-clear-shop>Clear all filters</button></div>`;
 }
 
 function renderRewards() {
@@ -513,12 +914,77 @@ function renderRewards() {
     location.hash = "contribute";
     return;
   }
+  if (shop.filtersHidden === null) shop.filtersHidden = window.matchMedia("(max-width: 900px)").matches;
   $("qualityRewardsLink").classList.remove("hidden");
-  $("rewardPoints").textContent = `${session.points} points`;
-  $("rewardGallery").innerHTML = MOCK.rewards.slice(0, 3).map((reward, index) => {
-    const redeemed = session.redeemed.some((item) => item.id === reward.id);
-    return `<article class="polaroid"><div class="polaroid-art art-${index + 1}" aria-hidden="true"><span>✦</span></div><div class="polaroid-caption"><h3>${escapeHTML(reward.title)}</h3><p>${escapeHTML(reward.partner)}</p><div class="polaroid-action"><span>${reward.cost} points</span><button class="btn small" data-reward="${escapeHTML(reward.id)}" ${redeemed || session.points < reward.cost ? "disabled" : ""}>${redeemed ? "Redeemed" : "Redeem"}</button></div></div></article>`;
-  }).join("");
+  $("rewardPoints").textContent = session.points.toLocaleString();
+  $("shopLayout").classList.toggle("filters-hidden", shop.filtersHidden);
+  $("toggleFilters").setAttribute("aria-expanded", String(!shop.filtersHidden));
+  $("rewardSort").value = shop.sort;
+  renderShopHero();
+  renderShopFilters();
+  renderShopGrid();
+}
+
+function showRewardDetail(id) {
+  const reward = MOCK.rewards.find((entry) => entry.id === id);
+  if (!reward) return;
+  shop.detail = reward.id;
+  const owned = session.redeemed.find((item) => item.id === reward.id);
+  const short = reward.cost - session.points;
+  const action = owned
+    ? `<div class="shop-code"><span class="muted small">Ticket code</span><span class="code">${escapeHTML(owned.code)}</span><button type="button" class="btn small" data-copy="${escapeHTML(owned.code)}">Copy</button></div>`
+    : `<button type="button" class="btn primary shop-redeem" data-reward="${escapeHTML(reward.id)}" ${short > 0 ? "disabled" : ""}>${short > 0 ? `${short} more points needed` : `Get ticket for ${reward.cost} points`}</button>`;
+  $("detailTitle").textContent = reward.title;
+  $("detailBody").innerHTML = `
+    <div class="shop-detail-art" style="--h:${reward.hue}" aria-hidden="true">${rewardIcon(reward.icon)}</div>
+    <p class="muted small shop-detail-meta">${escapeHTML(reward.organizer)}</p>
+    <p class="shop-detail-when"><span class="shop-meta">${CAL_SVG}${escapeHTML(eventDate(reward, { weekday: "long", day: "numeric", month: "long", year: "numeric" }))}</span><span class="shop-meta">${PIN_SVG}${escapeHTML(reward.state)}</span></p>
+    <p>${escapeHTML(reward.description || "")}</p>
+    <div class="shop-detail-foot"><span class="shop-price">${COIN_SVG}${reward.cost} points</span><span class="muted small">You have ${session.points}</span></div>
+    ${action}`;
+  if (activeModal !== $("detailModal")) openModal("detailModal");
+}
+
+$("rewardSearch").addEventListener("input", (event) => { shop.query = event.target.value; renderShopGrid(); });
+$("rewardSort").addEventListener("change", (event) => { shop.sort = event.target.value; renderShopGrid(); });
+$("toggleFilters").addEventListener("click", () => {
+  shop.filtersHidden = !shop.filtersHidden;
+  $("shopLayout").classList.toggle("filters-hidden", shop.filtersHidden);
+  $("toggleFilters").setAttribute("aria-expanded", String(!shop.filtersHidden));
+  renderShopGrid();
+});
+const toggleIn = (set, key) => (set.has(key) ? set.delete(key) : set.add(key));
+$("shopFilters").addEventListener("change", (event) => {
+  const { brand, show } = event.target.dataset;
+  if (brand) toggleIn(shop.brands, brand);
+  else if (show) toggleIn(shop.show, show);
+  else return;
+  renderShopGrid();
+});
+$("shopFilters").addEventListener("click", (event) => {
+  const chip = event.target.closest("button");
+  if (!chip) return;
+  if (chip.dataset.period) toggleIn(shop.periods, chip.dataset.period);
+  else if (chip.dataset.stateChip) toggleIn(shop.states, chip.dataset.stateChip);
+  else if (chip.id === "clearFilters") return clearShopFilters();
+  else return;
+  renderShopFilters();
+  renderShopGrid();
+});
+$("shopHero").addEventListener("click", (event) => {
+  const nav = event.target.closest("[data-hero], [data-hero-go]");
+  if (!nav) return;
+  shop.hero = nav.dataset.heroGo !== undefined ? Number(nav.dataset.heroGo) : shop.hero + Number(nav.dataset.hero);
+  renderShopHero();
+  $("shopHero").querySelector(nav.dataset.heroGo !== undefined ? `[data-hero-go="${shop.hero}"]` : `[data-hero="${nav.dataset.hero}"]`)?.focus();
+});
+
+function clearShopFilters() {
+  [shop.brands, shop.periods, shop.states, shop.show].forEach((set) => set.clear());
+  shop.query = "";
+  $("rewardSearch").value = "";
+  renderShopFilters();
+  renderShopGrid();
 }
 
 function reviewContribution(id) {
@@ -575,13 +1041,31 @@ $("profiles").addEventListener("input", () => {
 $("fillSample").addEventListener("click", () => {
   $("profiles").value = MOCK.sample.profiles;
   $("job").value = MOCK.sample.job;
-  showError("analysisError", "");
+  setResume(null);
   renderPlatforms();
+  runAnalysis({ profiles: MOCK.sample.profiles, job: MOCK.sample.job, resume: null });
+});
+$("resume").addEventListener("change", () => pickResume($("resume").files[0]));
+$("resumeDrop").addEventListener("click", () => $("resume").click());
+$("resumeDrop").addEventListener("dragover", (event) => {
+  event.preventDefault();
+  $("resumeDrop").classList.add("dragging");
+});
+$("resumeDrop").addEventListener("dragleave", () => $("resumeDrop").classList.remove("dragging"));
+$("resumeDrop").addEventListener("drop", (event) => {
+  event.preventDefault();
+  $("resumeDrop").classList.remove("dragging");
+  pickResume(event.dataTransfer.files[0]);
+});
+$("resumeRemove").addEventListener("click", () => {
+  setResume(null);
+  $("resumeDrop").focus();
 });
 $("analysisLocation").addEventListener("change", renderUpskilling);
-$("analyzeForm").addEventListener("submit", async (event) => {
+$("analyzeForm").addEventListener("submit", (event) => {
   event.preventDefault();
-  if (!profileLines().length || profileLines().some((line) => !recognizeProfile(line))) {
+  const lines = profileLines();
+  if (!lines.length || lines.some((line) => !recognizeProfile(line) && !retiredProfile(line))) {
     showError("analysisError", "Enter a supported public profile URL on each line. Open Supported platforms to see the list.");
     return;
   }
@@ -589,22 +1073,7 @@ $("analyzeForm").addEventListener("submit", async (event) => {
     showError("analysisError", "Add a target job or a short description of the role.");
     return;
   }
-  showError("analysisError", "");
-  const recipe = pickAssessment($("job").value);
-  const senior = /senior|\bsr\.?\b|lead|principal|staff|speciali[sz]ed|architect|production.scale/i.test($("job").value);
-  const submit = $("analyzeForm").querySelector('[type="submit"]');
-  submit.disabled = true;
-  $("fillSample").disabled = true;
-  $("results").classList.add("hidden");
-  $("loading").classList.remove("hidden");
-  $("loading").setAttribute("role", "status");
-  $("loadingText").textContent = "Matching evidence from your profiles…";
-  await new Promise((resolve) => setTimeout(resolve, 900));
-  renderAssessment(recipe, senior);
-  $("loading").classList.add("hidden");
-  submit.disabled = false;
-  $("fillSample").disabled = false;
-  if (!$("view-analyze").classList.contains("hidden")) $("results").scrollIntoView({ block: "start", behavior: "smooth" });
+  runAnalysis({ profiles: $("profiles").value, job: $("job").value, resume: resumeFile });
 });
 
 $("communityFilter").addEventListener("change", renderExplore);
@@ -714,17 +1183,6 @@ $("openContribute").addEventListener("click", () => {
   $("cDate").min = today();
   openModal("contribModal");
 });
-$("fillContributionSample").addEventListener("click", () => {
-  $("cLink").value = "https://example.com/events/web-accessibility-workshop";
-  $("cTitle").value = "Web Accessibility Workshop";
-  $("cNiche").value = "Web development";
-  $("cType").value = "Workshop";
-  $("cDate").value = today();
-  $("cDate").stepUp(7);
-  $("cState").value = "Online";
-  $("cNotes").value = "A hands-on session on keyboard navigation and accessible forms.";
-  showError("contribError", "");
-});
 $("contribForm").addEventListener("submit", (event) => {
   event.preventDefault();
   const url = new URL($("cLink").value);
@@ -769,6 +1227,7 @@ $("accountForm").addEventListener("submit", (event) => {
 $("logoutBtn").addEventListener("click", () => {
   closeModal();
   session = null;
+  contribFilter = "all";
   $("qualityRewardsLink").classList.add("hidden");
   if (location.hash === "#rewards") location.hash = "contribute";
   renderContributor();
@@ -781,6 +1240,12 @@ document.addEventListener("click", async (event) => {
   if (button?.hasAttribute("data-close") || event.target === activeModal) return closeModal();
   if (!button) return;
   const { sub, project, resource, job, community, niche, review, reward, share, copy } = button.dataset;
+  if (button.dataset.contribFilter) {
+    contribFilter = button.dataset.contribFilter;
+    renderContributor();
+    return;
+  }
+  if (button.hasAttribute("data-open-contribute")) return $("openContribute").click();
   const eventId = button.dataset.event;
   if (sub) {
     document.querySelectorAll(".subtab").forEach((tab) => {
@@ -792,7 +1257,7 @@ document.addEventListener("click", async (event) => {
   }
   if (project !== undefined) {
     const item = assessment.projects[Number(project)];
-    showDetail(item.title, `<p class="muted">${escapeHTML(item.description)}</p>${chips(item.tags)}<ol class="detail-steps">${item.steps.map((step) => `<li>${escapeHTML(step)}</li>`).join("")}</ol><p class="muted small">Deliverable: a public repository, a reproducible demo and a short write-up. Estimated effort: ${escapeHTML(item.duration)}.</p>`);
+    showDetail(item.title, `<p class="muted">${escapeHTML(item.description)}</p>${chips(item.tags)}<ol class="detail-steps numbered">${item.steps.map((step) => `<li>${escapeHTML(step)}</li>`).join("")}</ol>${item.proof ? `<div class="proof"><span class="map-label">What this proves</span><p>${escapeHTML(item.proof)}</p></div>` : ""}<p class="muted small">Deliverable: a public repository, a reproducible demo and a short write-up. Estimated effort: ${escapeHTML(item.duration)}.</p>`);
   }
   if (resource !== undefined) {
     const item = assessment.resources[Number(resource)];
@@ -800,7 +1265,7 @@ document.addEventListener("click", async (event) => {
   }
   if (job !== undefined) {
     const item = assessment.jobs[Number(job)];
-    showDetail(item.title, `<p>${escapeHTML(item.company)}</p><p class="muted small field-hint">${escapeHTML(item.location)} · ${escapeHTML(item.salary)}</p><p class="mt">${escapeHTML(item.description)}</p>`);
+    showDetail(item.title, jobDetailHTML(item));
   }
   if (community !== undefined) {
     const item = MOCK.communities[Number(community)];
@@ -816,6 +1281,8 @@ document.addEventListener("click", async (event) => {
     $("communityFilter").focus();
   }
   if (review && session) reviewContribution(review);
+  if (button.dataset.rewardOpen && session) return showRewardDetail(button.dataset.rewardOpen);
+  if (button.hasAttribute("data-clear-shop")) return clearShopFilters();
   if (reward && session) {
     const item = MOCK.rewards.find((entry) => entry.id === reward);
     if (session.points < item.cost || session.redeemed.some((entry) => entry.id === item.id)) return;
@@ -823,7 +1290,8 @@ document.addEventListener("click", async (event) => {
     session.redeemed.push({ ...item, code: `DT-${item.id.toUpperCase()}-${String(session.redeemed.length + 1).padStart(3, "0")}` });
     renderContributor();
     if (location.hash === "#rewards") renderRewards();
-    toast(item.type === "badge" ? "Community Builder badge unlocked." : "Voucher unlocked.");
+    if (shop.detail === item.id && activeModal === $("detailModal")) showRewardDetail(item.id);
+    toast(`Ticket for ${item.title} redeemed. Your code is ready.`);
   }
   if (share && session) {
     const key = `${today()}:${share}`;

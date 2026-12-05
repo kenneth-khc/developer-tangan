@@ -4,7 +4,6 @@ const MOCK = {
   platforms: [
     { name: "GitHub", host: "github.com", icon: "github.svg" },
     { name: "GitLab", host: "gitlab.com", icon: "gitlab.svg" },
-    { name: "picoCTF", host: "picoctf.org" },
     { name: "CTFtime", host: "ctftime.org", icon: "ctftime.png" },
     { name: "Kaggle", host: "kaggle.com", icon: "kaggle.svg" },
     { name: "Hugging Face", host: "huggingface.co", icon: "huggingface.svg" },
@@ -14,6 +13,10 @@ const MOCK = {
     { name: "Devpost", host: "devpost.com", icon: "devpost.svg" },
     { name: "Stack Overflow", host: "stackoverflow.com", icon: "stackoverflow.svg" },
     { name: "Codeforces", host: "codeforces.com", icon: "codeforces.svg" }
+  ],
+  // Platforms we can no longer read (mirrors RETIRED_PLATFORMS in backend/app/scrapers/registry.py).
+  retired_platforms: [
+    { name: "picoCTF", hosts: ["picoctf.org", "picoctf.com", "cylabacademy.org"], message: "picoCTF moved to CyLab Security Academy, which blocks automated readers, so it can't be read. Add your picoCTF results to your resume, or link your CTFtime team instead." }
   ],
   states: ["Kuala Lumpur", "Selangor", "Penang", "Johor", "Perak", "Kedah", "Kelantan", "Melaka", "Negeri Sembilan", "Pahang", "Perlis", "Sabah", "Sarawak", "Terengganu", "Putrajaya", "Labuan"],
   niches: [
@@ -217,9 +220,21 @@ const MOCK = {
     { name: "Universiti Malaysia Terengganu", type: "Public university", state: "Terengganu", niches: ["Data engineering", "Web development"] },
     { name: "UMS Labuan International Campus", type: "Public university", state: "Labuan", niches: ["Web development", "Data engineering"] }
   ],
+  // Rewards shop: tech event tickets bought with contributor points. Events and dates are placeholders.
   rewards: [
-    { id: "coffee", title: "RM 10 coffee voucher", partner: "Kopi Collective", cost: 80, type: "voucher" },
-    { id: "course", title: "20% off a coding workshop", partner: "Belajar Labs", cost: 150, type: "voucher" },
-    { id: "badge", title: "Community Builder badge", partner: "A profile badge for supporting the community", cost: 200, type: "badge" }
+    { id: "devfest-kl", title: "DevFest Kuala Lumpur 2026", organizer: "Google Developer Groups", date: "2026-12-12", state: "Kuala Lumpur", cost: 150, icon: "code", hue: 140, featured: true, description: "A full day of talks and codelabs on Android, web, cloud and AI, run by the local Google Developer Groups community." },
+    { id: "gh-penang", title: "GitHub Community Meetup Penang", organizer: "GitHub", date: "2026-12-19", state: "Penang", cost: 80, icon: "chat", hue: 260, description: "An evening of lightning talks on open source, Actions and Copilot, with time to meet maintainers." },
+    { id: "aws-hack", title: "AWS Cloud Club Hack Night", organizer: "AWS User Group Malaysia", date: "2026-12-17", state: "Johor", cost: 90, icon: "cloud", hue: 35, description: "A student hack night: build and deploy a small serverless app with mentors on hand." },
+    { id: "gcp-jam", title: "Google Cloud Study Jam: Generative AI", organizer: "Google Developer Groups", date: "2027-01-09", state: "Johor", cost: 70, icon: "cloud", hue: 120, description: "A guided study jam with hands-on labs on building generative AI apps on Google Cloud." },
+    { id: "mdec-fair", title: "Digital Talent Career Fair", organizer: "MDEC", date: "2027-01-16", state: "Kuala Lumpur", cost: 60, icon: "people", hue: 220, description: "Meet hiring tech companies, join CV clinics and attend graduate talks in one day." },
+    { id: "aws-day", title: "AWS Community Day Malaysia", organizer: "AWS User Group Malaysia", date: "2027-01-23", state: "Selangor", cost: 200, icon: "cloud", hue: 30, featured: true, description: "A community-run conference with tracks on serverless, containers, data and generative AI." },
+    { id: "ms-hackday", title: "Microsoft Student Ambassadors Hackday", organizer: "Microsoft", date: "2027-01-30", state: "Sarawak", cost: 120, icon: "ticket", hue: 210, description: "A one-day hackathon for students using Azure and GitHub, with prizes for the best builds." },
+    { id: "unity-meetup", title: "Unity Game Dev Meetup", organizer: "Unity", date: "2027-02-06", state: "Penang", cost: 100, icon: "gamepad", hue: 290, description: "Talks and playtests from local studios, plus a portfolio review corner for students." },
+    { id: "ms-ai-tour", title: "Microsoft AI Tour Kuala Lumpur", organizer: "Microsoft", date: "2027-02-18", state: "Kuala Lumpur", cost: 250, icon: "cpu", hue: 205, featured: true, description: "Keynotes, workshops and demos on building AI apps and agents with Microsoft tools." },
+    { id: "nvidia-day", title: "NVIDIA AI Developer Day", organizer: "NVIDIA", date: "2027-03-05", state: "Selangor", cost: 300, icon: "cpu", hue: 95, description: "Technical sessions on GPU computing, model training and deployment, with hands-on labs." },
+    { id: "mdec-sabah", title: "Digital Talent Roadshow Sabah", organizer: "MDEC", date: "2027-03-13", state: "Sabah", cost: 50, icon: "people", hue: 180, description: "Career talks, employer booths and upskilling advice for students and graduates in Sabah." },
+    { id: "pycon-tut", title: "PyCon MY tutorial day pass", organizer: "PyCon MY", date: "2027-03-19", state: "Penang", cost: 120, icon: "book", hue: 55, description: "Half-day tutorials before the main conference: testing, data tools and web APIs in Python." },
+    { id: "pycon", title: "PyCon Malaysia 2027", organizer: "PyCon MY", date: "2027-03-20", state: "Penang", cost: 180, icon: "code", hue: 50, description: "The community Python conference: two days of talks, sprints and hallway conversations." },
+    { id: "gdg-ai", title: "Build with AI Penang", organizer: "Google Developer Groups", date: "2027-04-10", state: "Penang", cost: 130, icon: "cpu", hue: 160, description: "A workshop day on building with Gemini and other AI APIs, ending with a mini demo day." }
   ]
 };
