@@ -82,7 +82,7 @@ class KaggleParser:
         out.stats = {"notebooks": len(kernels), "datasets": len(datasets),
                      "total_votes": sum((k.get("totalVotes") or 0) for k in kernels)}
         out.links["kaggle"] = f"https://www.kaggle.com/{user}"
-        out.warnings.append("Kaggle's API doesn't include competition medals or tier; only notebooks and datasets are read")
+        # No warning for the missing medals/tier: that's true of every Kaggle read, so it isn't a problem to report
         if not (kernels or datasets):
             out.warnings.append("No public Kaggle notebooks or datasets found (or the username doesn't exist)")
         return out
