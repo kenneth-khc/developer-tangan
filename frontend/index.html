@@ -19,6 +19,7 @@
       <a href="#contribute" data-route="contribute">Contribute</a>
     </nav>
     <a href="#rewards" class="quality-reward-link hidden" id="qualityRewardsLink" data-route="rewards" aria-label="Quality rewards" title="Quality rewards"><img src="logo/quality-reward-svgrepo-com.svg" alt="" /></a>
+    <a href="#login" class="account-link" id="accountLink" data-route="profile">Log in</a>
     <button type="button" class="theme-toggle" id="themeToggle" aria-label="Switch to dark mode" title="Switch to dark mode" aria-pressed="false">
       <svg class="theme-icon theme-icon-moon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.7 12.8A7.4 7.4 0 0 1 7.2 3.3a7.5 7.5 0 1 0 9.5 9.5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <svg class="theme-icon theme-icon-sun" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M10 1.8v2M10 16.2v2M18.2 10h-2M3.8 10h-2m14-5.8-1.4 1.4M5.6 14.4l-1.4 1.4m11.6 0-1.4-1.4M5.6 5.6 4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
@@ -39,43 +40,82 @@
     </section>
 
     <section id="view-analyze" class="view hidden">
-      <div class="analyze-layout">
-        <aside class="platforms" id="platforms">
-          <button class="platforms-toggle" id="platformsToggle" aria-expanded="false">Supported platforms <span>+</span></button>
-          <ul class="platforms-list" id="platformsList"></ul>
+      <div class="an-shell">
+        <aside class="an-dock" id="anDock" aria-label="Your analyses">
+          <button type="button" class="dock-profile" id="dockProfile">
+            <span class="dock-avatar" id="dockAvatar" aria-hidden="true">?</span>
+            <span class="dock-who"><strong id="dockName">Log in</strong><span class="muted small" id="dockEmail">to save your sessions</span></span>
+            <span class="dock-chevron" aria-hidden="true">›</span>
+          </button>
+          <button type="button" class="btn primary block dock-new" id="newSession">+ New analysis</button>
+          <button type="button" class="dock-toggle" id="dockToggle" aria-expanded="false" aria-controls="dockBody">Sessions &amp; linked accounts <span aria-hidden="true">+</span></button>
+          <div class="dock-body" id="dockBody">
+            <section class="dock-section" aria-labelledby="sessionsLabel">
+              <p class="dock-label" id="sessionsLabel">Sessions <span class="muted" id="sessionCount"></span></p>
+              <ul class="session-list" id="sessionList"></ul>
+            </section>
+            <section class="dock-section" aria-labelledby="linksLabel">
+              <p class="dock-label" id="linksLabel"><span id="linksLabelText">Supported platforms</span> <a href="#profile" id="manageLinks" class="hidden">Manage</a></p>
+              <ul class="dock-links" id="dockLinks"></ul>
+            </section>
+          </div>
         </aside>
 
-        <form class="card form" id="analyzeForm">
-          <p class="muted small analyze-hint">Add your public profiles and a target role to see how your skills match.</p>
-          <label for="profiles">Your public profiles</label>
-          <textarea id="profiles" rows="4" required placeholder="One public profile link per line" aria-describedby="profileHint"></textarea>
-          <p id="profileHint" class="muted small field-hint">Paste links from any supported platform.</p>
-          <div class="chips" id="detected" aria-live="polite"></div>
-
-          <p id="profileRetired" class="muted small field-hint hidden"></p>
-
-          <label for="resume">Resume <span class="muted">(optional)</span></label>
-          <input id="resume" class="visually-hidden" type="file" accept=".pdf,.txt" aria-describedby="resumeHint" />
-          <button type="button" class="resume-drop" id="resumeDrop">Drop your resume here, or <span>browse</span></button>
-          <div class="file-attached hidden" id="resumeAttached">
-            <span class="file-name"><span id="resumeName"></span> <span class="muted small" id="resumeSize"></span></span>
-            <button type="button" class="file-remove" id="resumeRemove" aria-label="Remove attached resume">&times;</button>
+        <div class="an-main">
+          <div class="card notice an-gate hidden" id="anGate">
+            <p>Log in to run an analysis</p>
+            <span class="small">You can fill in the form now. When you press Analyze we'll ask you to log in, then link the accounts you pasted, so we only ever analyze profiles that are yours. Or press <strong>Try an example</strong> to see the whole flow with demo data.</span>
           </div>
-          <p id="resumeHint" class="muted small field-hint">PDF or .txt up to 5 MB; its projects and repo links count as evidence.</p>
 
-          <label for="job">Target job</label>
-          <textarea id="job" rows="4" required placeholder="Paste a job posting link, the requirements text, or describe the role you want."></textarea>
-
-          <label for="analysisLocation">Find opportunities near</label>
-          <select id="analysisLocation"></select>
-          <p id="analysisError" class="form-error hidden" role="alert"></p>
-
-          <div class="form-actions">
-            <button type="button" class="btn ghost" id="fillSample">Try an example</button>
-            <button type="submit" class="btn primary" id="analyzeSubmit">Analyze my fit</button>
+          <div class="session-head hidden" id="sessionHead">
+            <div class="session-head-main">
+              <label for="sessionName" class="visually-hidden">Session name</label>
+              <input id="sessionName" class="session-name" type="text" maxlength="80" />
+              <p class="muted small" id="sessionMeta"></p>
+            </div>
+            <button type="button" class="btn small ghost" id="deleteSession">Delete</button>
           </div>
-        </form>
-      </div>
+
+          <form class="card form" id="analyzeForm">
+            <ol class="an-steps" aria-label="Steps">
+              <li id="stepLink"><span>1</span>Link accounts</li>
+              <li id="stepPick"><span>2</span>Choose projects</li>
+              <li id="stepJob"><span>3</span>Set a target job</li>
+            </ol>
+            <label for="profiles">Your public profiles</label>
+            <textarea id="profiles" rows="3" required placeholder="One profile link per line, e.g. https://github.com/your-name" aria-describedby="profileHint"></textarea>
+            <p id="profileHint" class="muted small field-hint">Each profile must be linked to your account first. We check the link belongs to you.</p>
+            <ul class="link-status" id="detected" aria-live="polite"></ul>
+
+            <p id="profileRetired" class="muted small field-hint hidden"></p>
+
+            <div class="project-picker hidden" id="projectPicker">
+              <p class="picker-title">Projects to evaluate <span class="muted small" id="pickerCount"></span></p>
+              <p class="muted small field-hint">Pinned projects are picked for you. Untick anything that doesn't show your current skills, like old coursework.</p>
+              <div id="pickerGroups"></div>
+            </div>
+
+            <label for="resume">Resume <span class="muted">(optional)</span></label>
+            <input id="resume" class="visually-hidden" type="file" accept=".pdf,.txt" aria-describedby="resumeHint" />
+            <button type="button" class="resume-drop" id="resumeDrop">Drop your resume here, or <span>browse</span></button>
+            <div class="file-attached hidden" id="resumeAttached">
+              <span class="file-name"><span id="resumeName"></span> <span class="muted small" id="resumeSize"></span></span>
+              <button type="button" class="file-remove" id="resumeRemove" aria-label="Remove attached resume">&times;</button>
+            </div>
+            <p id="resumeHint" class="muted small field-hint">PDF or .txt up to 5 MB; its projects and repo links count as evidence.</p>
+
+            <label for="job">Target job</label>
+            <textarea id="job" rows="4" required placeholder="Paste a job posting link, the requirements text, or describe the role you want."></textarea>
+
+            <label for="analysisLocation">Find opportunities near</label>
+            <select id="analysisLocation"></select>
+            <p id="analysisError" class="form-error hidden" role="alert"></p>
+
+            <div class="form-actions">
+              <button type="button" class="btn ghost" id="fillSample">Try an example</button>
+              <button type="submit" class="btn primary" id="analyzeSubmit">Analyze my fit</button>
+            </div>
+          </form>
 
       <div id="loading" class="card loading hidden" role="status">
         <div class="loading-head">
@@ -126,6 +166,8 @@
           <h3>Jobs that fit you today</h3>
           <p class="muted small">Roles where your current evidence holds up.</p>
           <div class="grid" id="jobList"></div>
+        </div>
+      </div>
         </div>
       </div>
     </section>
@@ -234,14 +276,14 @@
       </section>
     </section>
 
-    <!-- CONTRIBUTE -->
-    <section id="view-contribute" class="view hidden">
+    <!-- LOGIN -->
+    <section id="view-login" class="view hidden">
       <div id="authView" class="auth">
         <div class="card auth-card">
-          <p class="eyebrow">Help the community find its next event</p>
-          <h2 id="authTitle">Contributor login</h2>
-          <p class="muted small">Share public tech events in Malaysia. We’ll review each listing before it appears in Explore.</p>
-          <div class="contribute-guide">
+          <p class="eyebrow" id="authEyebrow">Welcome to DeveloperTangan</p>
+          <h2 id="authTitle">Log in</h2>
+          <p class="muted small" id="authIntro">One account for analyzing your fit, saving your sessions and contributing events.</p>
+          <div class="contribute-guide hidden" id="authGuide">
             <strong>Found an event on Luma?</strong>
             <ol>
               <li>Open its public event page.</li>
@@ -250,7 +292,7 @@
             </ol>
             <a href="https://lu.ma/discover" target="_blank" rel="noopener noreferrer">Browse events on Luma <span aria-hidden="true">↗</span></a>
           </div>
-          <button type="button" class="btn ghost block" id="demoLogin">Continue as guest</button>
+          <button type="button" class="btn ghost block" id="demoLogin">Continue with the demo account</button>
           <form id="authForm" class="form">
             <div id="nameField" class="hidden">
               <label for="authName">Name</label>
@@ -269,85 +311,68 @@
         </div>
       </div>
 
+    </section>
+
+    <!-- PROFILE -->
+    <section id="view-profile" class="view hidden">
+      <div class="card notice profile-return hidden" id="profileReturn">
+        <p id="profileReturnTitle"></p>
+        <span class="small" id="profileReturnText"></span>
+        <a class="btn small primary" href="#analyze" id="profileReturnBtn">Back to your analysis →</a>
+      </div>
+      <div class="profile-head card">
+        <span class="dash-avatar profile-avatar" id="profileAvatar" aria-hidden="true"></span>
+        <div class="profile-who">
+          <p class="eyebrow">Your profile</p>
+          <h2 id="profileName"></h2>
+          <p class="muted small" id="profileEmail"></p>
+        </div>
+        <div class="row profile-actions">
+          <button type="button" class="btn ghost" id="profileEdit">Edit profile</button>
+          <button type="button" class="btn danger" id="profileLogout">Log out</button>
+        </div>
+      </div>
+      <div class="profile-stats" id="profileStats"></div>
+      <div class="profile-grid">
+        <section class="card" aria-labelledby="linkedTitle">
+          <h3 id="linkedTitle">Linked accounts</h3>
+          <p class="muted small">Analyze only reads profiles you've linked here. Linking proves an account is yours, so nobody else can analyze it under your name.</p>
+          <ul class="linked-list" id="linkedList"></ul>
+        </section>
+        <section class="card" aria-labelledby="historyTitle">
+          <div class="row-between"><h3 id="historyTitle">Your analyses</h3><a href="#analyze" class="small">Open Analyze →</a></div>
+          <ul class="profile-sessions" id="profileSessions"></ul>
+        </section>
+      </div>
+    </section>
+
+    <!-- CONTRIBUTE -->
+    <section id="view-contribute" class="view hidden">
       <div id="dashView" class="hidden">
-        <div class="dash-top">
-          <div class="dash-who">
-            <span class="dash-avatar" id="dashAvatar" aria-hidden="true"></span>
-            <div>
-              <p class="eyebrow">Contributor dashboard</p>
-              <h2 id="dashName"></h2>
-              <p class="dash-level" id="dashLevel"></p>
-            </div>
-          </div>
-          <div class="row dash-actions">
-            <button class="btn ghost" id="openAccount">Account</button>
-            <button class="btn primary" id="openContribute">+ New contribution</button>
-          </div>
-        </div>
-
-        <div class="dash-stats">
-          <section class="card dash-points" aria-labelledby="pointsLabel">
-            <div class="dash-points-head">
-              <svg class="stat-icon coin" viewBox="0 0 48 48" aria-hidden="true">
-                <circle cx="24" cy="24" r="21" fill="#f6c343"/>
-                <circle cx="24" cy="24" r="16.5" fill="#fbd96a" stroke="#d99a12" stroke-width="2"/>
-                <path d="m24 13.5 3.1 6.3 6.9 1-5 4.9 1.2 6.9-6.2-3.3-6.2 3.3 1.2-6.9-5-4.9 6.9-1z" fill="#d99a12"/>
-                <path d="M11 17a14 14 0 0 1 9-7.6" fill="none" stroke="#fff6d5" stroke-width="2.4" stroke-linecap="round"/>
-              </svg>
-              <div>
-                <p class="stat-label" id="pointsLabel">Your points</p>
-                <p class="stat-value"><span id="statPoints">0</span> <span class="stat-unit">pts</span></p>
-              </div>
-              <a class="btn small dash-rewards-link" href="#rewards">Browse rewards →</a>
-            </div>
-            <div class="dash-progress">
-              <div class="dash-progress-text"><span id="nextRewardText"></span><span class="muted" id="nextRewardCount"></span></div>
-              <div class="progress" role="progressbar" aria-labelledby="nextRewardText" id="nextRewardBar" aria-valuemin="0" aria-valuemax="100"><span id="nextRewardFill"></span></div>
-            </div>
-          </section>
-
-          <section class="card dash-stat verified">
-            <svg class="stat-icon" viewBox="0 0 48 48" aria-hidden="true">
-              <circle cx="24" cy="24" r="22" fill="var(--ok-soft)"/>
-              <path d="M24 10.5 34 14.5v8.2c0 6.6-4.2 11.9-10 14.3-5.8-2.4-10-7.7-10-14.3v-8.2z" fill="none" stroke="var(--ok)" stroke-width="2.4" stroke-linejoin="round"/>
-              <path d="m19 23.5 3.6 3.6 6.6-7" fill="none" stroke="var(--ok)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-            <div>
-              <p class="stat-label">Verified</p>
-              <p class="stat-value" id="statVerified">0</p>
-              <p class="stat-hint" id="statVerifiedHint"></p>
-            </div>
-          </section>
-
-          <section class="card dash-stat pending">
-            <svg class="stat-icon" viewBox="0 0 48 48" aria-hidden="true">
-              <circle cx="24" cy="24" r="22" fill="var(--warn-soft)"/>
-              <path d="M16.5 11.5h15M16.5 36.5h15M18 11.5c0 6 3 8.4 6 12.5-3 4.1-6 6.5-6 12.5M30 11.5c0 6-3 8.4-6 12.5 3 4.1 6 6.5 6 12.5" fill="none" stroke="var(--warn)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-              <path d="M20.5 33.5c1.2-2.2 2.4-3.3 3.5-3.3s2.3 1.1 3.5 3.3z" fill="var(--warn)"/>
-            </svg>
-            <div>
-              <p class="stat-label">Pending review</p>
-              <p class="stat-value" id="statPending">0</p>
-              <p class="stat-hint" id="statPendingHint"></p>
-            </div>
-          </section>
-        </div>
-
-        <section class="card dash-earn" aria-labelledby="earnTitle">
-          <h3 id="earnTitle">How you earn points</h3>
-          <ol class="earn-steps">
-            <li><span class="earn-num">1</span><div><strong>Submit an event</strong><p class="muted small">Paste a public link to an upcoming Malaysian tech event.</p></div></li>
-            <li><span class="earn-num">2</span><div><strong>We check it</strong><p class="muted small">Reviewers confirm the date, organiser and that it isn't a duplicate.</p></div></li>
-            <li><span class="earn-num">3</span><div><strong>Get <span class="pts">+50 pts</span></strong><p class="muted small">Verified events go live in Explore and Community.</p></div></li>
-          </ol>
+        <section class="cx-hero" aria-labelledby="dashName">
+          <p class="cx-who" id="dashName"></p>
+          <p class="cx-points"><strong id="statPoints">0</strong><span>points</span></p>
+          <p class="cx-next" id="dashLevel"></p>
+          <ol class="cx-track" id="levelTrack" aria-label="Contributor levels"></ol>
         </section>
 
-        <section class="card">
-          <div class="contrib-head">
-            <h3>My contributions</h3>
-            <div class="contrib-filters" id="contribFilters" role="group" aria-label="Filter contributions"></div>
+        <section class="cx-events" aria-labelledby="eventsTitle">
+          <div class="cx-events-head">
+            <h2 id="eventsTitle">Events you’ve sent in</h2>
+            <button class="btn primary" id="openContribute">Add an event</button>
           </div>
-          <div class="list" id="contribList"></div>
+          <div class="cx-tabs" id="contribFilters" role="tablist" aria-label="Filter events"></div>
+          <div class="cx-table" id="contribList" role="tabpanel" aria-labelledby="eventsTitle"></div>
+        </section>
+
+        <section class="cx-how" aria-labelledby="earnTitle">
+          <h3 id="earnTitle">How points work</h3>
+          <ol class="earn-steps">
+            <li><span class="earn-num">1</span><div><strong>Send in an event</strong><p class="muted small">Paste a public link to an upcoming Malaysian tech event.</p></div></li>
+            <li><span class="earn-num">2</span><div><strong>We check it</strong><p class="muted small">Reviewers confirm the date, the organiser and that nobody listed it first.</p></div></li>
+            <li><span class="earn-num">3</span><div><strong>Earn 50 points</strong><p class="muted small">Verified events go live in Explore and count towards your next level.</p></div></li>
+            <li><span class="earn-num">4</span><div><strong>Spend them</strong><p class="muted small">Swap points for tech event tickets in the <a href="#rewards">rewards shop</a>.</p></div></li>
+          </ol>
         </section>
       </div>
     </section>
@@ -478,6 +503,26 @@
         <div class="form-actions">
           <button type="button" class="btn danger" id="logoutBtn">Log out</button>
           <button type="submit" class="btn primary">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal hidden" id="linkModal" role="dialog" aria-modal="true" aria-labelledby="linkTitle">
+    <div class="modal-box card">
+      <div class="row-between">
+        <h3 id="linkTitle"></h3>
+        <button class="icon-btn" data-close aria-label="Close dialog">&times;</button>
+      </div>
+      <form id="linkForm" class="form">
+        <div id="linkBody"></div>
+        <label for="linkHandle" id="linkHandleLabel">Username</label>
+        <input id="linkHandle" type="text" required autocomplete="off" spellcheck="false" />
+        <p class="muted small field-hint" id="linkHint"></p>
+        <p id="linkError" class="form-error hidden" role="alert"></p>
+        <div class="form-actions">
+          <button type="button" class="btn ghost" data-close>Cancel</button>
+          <button type="submit" class="btn primary" id="linkSubmit"></button>
         </div>
       </form>
     </div>

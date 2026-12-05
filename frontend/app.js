@@ -53,7 +53,17 @@ function setTheme(theme, persist = true) {
 function route() {
   closeModal();
   const requested = location.hash.slice(1);
-  const current = ["home", "analyze", "explore", "community", "contribute", "rewards"].includes(requested) ? requested : "home";
+  let current = ["home", "analyze", "explore", "community", "contribute", "rewards", "login", "profile"].includes(requested) ? requested : "home";
+  // Pages that need an account send you to log in first, then back.
+  if (PROTECTED_ROUTES.has(current) && !session) {
+    authNext = current;
+    current = "login";
+    history.replaceState(null, "", `${location.pathname}${location.search}#login`);
+  } else if (current === "login" && session) {
+    current = authNext || "analyze";
+    authNext = null;
+    history.replaceState(null, "", `${location.pathname}${location.search}#${current}`);
+  }
   document.querySelectorAll(".view").forEach((view) => view.classList.toggle("hidden", view.id !== `view-${current}`));
   document.querySelectorAll("[data-route]").forEach((link) => {
     const active = link.dataset.route === current;
@@ -65,6 +75,12 @@ function route() {
   if (current === "community") renderDirectory();
   if (current === "contribute") renderContributor();
   if (current === "rewards") renderRewards();
+  if (current === "login") renderLogin();
+  if (current === "profile") renderProfile();
+  if (current === "analyze") {
+    linkReturn = null;
+    renderAnalyze();
+  }
   window.scrollTo({ top: 0, behavior: "instant" });
 }
 
@@ -129,21 +145,6 @@ function retiredProfile(value) {
 
 function profileLines() {
   return $("profiles").value.split(/\n/).map((line) => line.trim()).filter(Boolean);
-}
-
-function renderPlatforms() {
-  const lines = profileLines();
-  const detected = [...new Set(lines.map(recognizeProfile).filter(Boolean).map((platform) => platform.name))];
-  const retired = [...new Map(lines.map(retiredProfile).filter(Boolean).map((platform) => [platform.name, platform])).values()];
-  const unrecognized = lines.filter((line) => !recognizeProfile(line) && !retiredProfile(line)).length;
-  $("platformsList").innerHTML = MOCK.platforms.map((platform) => `<li class="${detected.includes(platform.name) ? "on" : ""}"><span class="platform-name">${platform.icon ? `<img class="platform-logo" src="assets/platforms/${escapeHTML(platform.icon)}" alt="" loading="lazy">` : `<span class="platform-logo badge" aria-hidden="true">${escapeHTML(platform.name.slice(0, 2))}</span>`}<span>${escapeHTML(platform.name)}</span></span><span class="dot" aria-hidden="true"></span></li>`).join("");
-  $("detected").innerHTML = [
-    ...detected.map((name) => `<span class="chip ok">✓ ${escapeHTML(name)}</span>`),
-    ...retired.map((platform) => `<span class="chip warn" title="${escapeHTML(platform.message)}">${escapeHTML(platform.name)} · can't be read</span>`),
-    unrecognized ? `<span class="chip bad">${unrecognized} unrecognized ${unrecognized === 1 ? "link" : "links"}</span>` : ""
-  ].join("");
-  $("profileRetired").innerHTML = retired.map((platform) => escapeHTML(platform.message)).join("<br>");
-  $("profileRetired").classList.toggle("hidden", !retired.length);
 }
 
 function pickResume(file) {
@@ -221,7 +222,7 @@ function sampleNextSteps(tier, requirement) {
 }
 
 // Same shape as the backend's AssessmentResult (see CLAUDE.md, "Result contract").
-function buildSampleResult({ profiles, job, resume }) {
+function buildSampleResult({ profiles, job, resume, projects = null }) {
   const urls = profiles.split("\n").map((line) => line.trim()).filter(Boolean).map(profileHost).filter(Boolean);
   const profileFor = new Map();
   for (const url of urls) {
@@ -236,6 +237,8 @@ function buildSampleResult({ profiles, job, resume }) {
     const evidence = skill.evidence.flatMap((item) => {
       const profile = profileFor.get(item.source);
       if (!profile) return [];
+      // Only the projects you chose to evaluate count (labels start with the repo or notebook name).
+      if (projects && MOCK.linked_projects[item.source] && !projects.includes(`${item.source}:${item.label.split(/[/ ]/)[0]}`)) return [];
       const handle = profile.pathname.split("/").filter(Boolean).at(-1);
       const url = handle && SAMPLE_HANDLE.test(item.url) ? item.url.replace(SAMPLE_HANDLE, `/${handle}`) : profile.href;
       return [{ ...item, url, kind: item.kind || EVIDENCE_SOURCE_KINDS[item.source] || "profile" }];
@@ -271,6 +274,7 @@ async function runAnalysis(input) {
   showError("analysisError", "");
   $("analyzeSubmit").disabled = true;
   $("fillSample").disabled = true;
+  $("newSession").disabled = true;
   $("resumeRemove").disabled = true;
   $("results").classList.add("hidden");
   $("loading").classList.remove("hidden");
@@ -280,9 +284,11 @@ async function runAnalysis(input) {
   }
   const { result, warnings } = buildSampleResult(input);
   renderAssessment(result, warnings, true);
+  if (session) saveSession(input, result, warnings);
   $("loading").classList.add("hidden");
   $("analyzeSubmit").disabled = false;
   $("fillSample").disabled = false;
+  $("newSession").disabled = false;
   $("resumeRemove").disabled = false;
   analysisRunning = false;
   if (!$("view-analyze").classList.contains("hidden")) $("results").scrollIntoView({ block: "start", behavior: "smooth" });
@@ -701,13 +707,449 @@ function renderDirectory() {
 }
 
 
-function login(name, email) {
+// ---- Accounts, linked platforms and analysis sessions -----------------------------------------------------------
+// Flow: fill in Analyze → log in → link every platform you pasted (on your profile page) → pick the projects to
+// evaluate → run. Each run is saved as a session in the left dock so you can come back to it.
+
+const PROTECTED_ROUTES = new Set(["contribute", "rewards", "profile"]);
+const DEMO_EMAIL = "aisyah@example.com";
+const HANDLE_PREFIXES = new Set(["u", "user", "users", "profile", "team", "code", "spaces", "datasets", "models"]);
+let authNext = null;            // route to return to after logging in
+let activeSessionId = null;     // the session open in Analyze
+let linkReturn = null;          // { platform, handle, opened } when Analyze sent you to link an account
+let linkTarget = null;          // platform being linked in the link dialog
+let exampleMode = false;        // "Try an example" data skips the ownership check
+let pickedProjects = new Set(); // "GitHub:ml-starter"
+let pickerSeeded = new Set();   // platforms whose pinned projects were already ticked for you
+let sessionSeq = 1;
+
+const initials = (name) => String(name).split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0].toUpperCase()).join("") || "?";
+const platformLogo = (platform) => (platform.icon
+  ? `<img class="platform-logo" src="assets/platforms/${escapeHTML(platform.icon)}" alt="" loading="lazy">`
+  : `<span class="platform-logo badge" aria-hidden="true">${escapeHTML(platform.name.slice(0, 2))}</span>`);
+const platformNamed = (name) => MOCK.platforms.find((platform) => platform.name === name);
+const isOAuth = (name) => MOCK.oauth_platforms.includes(name);
+const tierCounts = (result) => [3, 2, 1].map((tier) => result.skills.filter((skill) => skill.tier === tier).length);
+function overallTier(result) {
+  const total = result.skills.reduce((sum, skill) => sum + skill.tier, 0);
+  return total >= result.skills.length * 2.5 ? 3 : total >= result.skills.length * 1.5 ? 2 : 1;
+}
+function timeAgo(iso) {
+  const minutes = Math.round((Date.now() - new Date(iso)) / 60000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 1440) return `${Math.round(minutes / 60)} h ago`;
+  const days = Math.round(minutes / 1440);
+  return days === 1 ? "yesterday" : `${days} days ago`;
+}
+const dateTime = (iso) => new Date(iso).toLocaleString("en-MY", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+function profileHandle(url, platform) {
+  if (platform.name === "itch.io") {
+    const sub = url.hostname.split(".")[0].toLowerCase();
+    return sub === "itch" || sub === "www" ? "" : sub;
+  }
+  const parts = url.pathname.split("/").filter(Boolean);
+  while (parts.length > 1 && HANDLE_PREFIXES.has(parts[0].toLowerCase())) parts.shift();
+  return (parts[0] || "").replace(/^@/, "").toLowerCase();
+}
+
+// What each pasted line needs before it can be analyzed.
+function checkProfileLine(line) {
+  const retired = retiredProfile(line);
+  if (retired) return { line, state: "retired", retired };
+  const platform = recognizeProfile(line);
+  if (!platform) return { line, state: "unknown" };
+  const handle = profileHandle(profileHost(line), platform);
+  if (!session) return { line, state: "found", platform, handle };
+  const linked = session.linked[platform.name];
+  if (exampleMode) return { line, state: "ok", platform, handle, linked, example: true };
+  if (!linked) return { line, state: "unlinked", platform, handle };
+  if (handle && handle !== linked.handle.toLowerCase()) return { line, state: "mismatch", platform, handle, linked };
+  return { line, state: "ok", platform, handle, linked };
+}
+
+function linkStatusRow(check) {
+  if (check.state === "unknown") return `<li class="ls bad"><span class="ls-main"><strong>Not a supported profile</strong><span class="muted small">${escapeHTML(check.line)}</span></span></li>`;
+  if (check.state === "retired") return `<li class="ls warn"><span class="ls-main"><strong>${escapeHTML(check.retired.name)}</strong><span class="muted small">Can't be read. We'll skip it.</span></span></li>`;
+  const { platform, handle } = check;
+  const who = `<strong>${escapeHTML(platform.name)}</strong><span class="muted small">${handle ? `@${escapeHTML(handle)}` : escapeHTML(check.line)}</span>`;
+  const link = (label) => `<button type="button" class="btn small" data-link-platform="${escapeHTML(platform.name)}" data-link-handle="${escapeHTML(handle)}">${label}</button>`;
+  if (check.state === "found") return `<li class="ls">${platformLogo(platform)}<span class="ls-main">${who}</span><span class="ls-state muted small">Log in, then link</span></li>`;
+  if (check.state === "unlinked") return `<li class="ls bad">${platformLogo(platform)}<span class="ls-main">${who}</span><span class="ls-state">Not linked</span>${link(`Link ${escapeHTML(platform.name)}`)}</li>`;
+  if (check.state === "mismatch") return `<li class="ls bad">${platformLogo(platform)}<span class="ls-main">${who}<span class="small">Your linked ${escapeHTML(platform.name)} is @${escapeHTML(check.linked.handle)}. You can only analyze your own profile.</span></span>${link("Change link")}</li>`;
+  return `<li class="ls ok">${platformLogo(platform)}<span class="ls-main">${who}</span><span class="ls-state">${check.example ? "Example data" : "✓ Linked"}</span></li>`;
+}
+
+function renderPicker(checks) {
+  const groups = [...new Map(checks.filter((check) => check.state === "ok" && MOCK.linked_projects[check.platform.name]).map((check) => [check.platform.name, check])).values()];
+  $("projectPicker").classList.toggle("hidden", !groups.length);
+  if (!groups.length) return;
+  for (const { platform } of groups) {
+    if (pickerSeeded.has(platform.name)) continue;
+    pickerSeeded.add(platform.name);
+    MOCK.linked_projects[platform.name].filter((item) => item.pinned).forEach((item) => pickedProjects.add(`${platform.name}:${item.name}`));
+  }
+  let total = 0;
+  let picked = 0;
+  $("pickerGroups").innerHTML = groups.map(({ platform, handle, linked }) => {
+    const items = MOCK.linked_projects[platform.name];
+    total += items.length;
+    return `<fieldset class="picker-group"><legend>${platformLogo(platform)}${escapeHTML(platform.name)} <span class="muted small">@${escapeHTML(linked?.handle || handle)}</span></legend>${items.map((item) => {
+      const key = `${platform.name}:${item.name}`;
+      if (pickedProjects.has(key)) picked++;
+      return `<label class="pick"><input type="checkbox" data-pick="${escapeHTML(key)}" ${pickedProjects.has(key) ? "checked" : ""} /><span class="pick-main"><strong>${escapeHTML(item.name)}</strong>${item.pinned ? '<span class="pin">Pinned</span>' : ""}<span class="muted small">${escapeHTML(item.description)}</span></span><span class="pick-meta muted small">${escapeHTML(item.language)}${item.stars ? ` · ★ ${item.stars}` : ""}</span></label>`;
+    }).join("")}</fieldset>`;
+  }).join("");
+  $("pickerCount").textContent = `${picked} of ${total} selected`;
+}
+
+function pickerKeys() {
+  return $("projectPicker").classList.contains("hidden") ? null : [...pickedProjects].filter((key) => $("pickerGroups").querySelector(`[data-pick="${CSS.escape(key)}"]`));
+}
+
+function renderAnalyzeForm() {
+  const lines = profileLines();
+  const checks = lines.map(checkProfileLine);
+  $("detected").innerHTML = checks.map(linkStatusRow).join("");
+  const retired = [...new Map(checks.filter((check) => check.retired).map((check) => [check.retired.name, check.retired])).values()];
+  $("profileRetired").innerHTML = retired.map((platform) => escapeHTML(platform.message)).join("<br>");
+  $("profileRetired").classList.toggle("hidden", !retired.length);
+  renderPicker(checks);
+  const linkedOk = lines.length > 0 && checks.every((check) => ["ok", "retired"].includes(check.state));
+  const keys = pickerKeys();
+  $("stepLink").className = linkedOk ? "done" : lines.length ? "current" : "";
+  $("stepPick").className = linkedOk && (!keys || keys.length) ? "done" : linkedOk ? "current" : "";
+  $("stepJob").className = $("job").value.trim() ? "done" : linkedOk ? "current" : "";
+  renderDockLinks(checks);
+}
+
+function renderDockLinks(checks = profileLines().map(checkProfileLine)) {
+  const pasted = new Set(checks.filter((check) => check.platform).map((check) => check.platform.name));
+  $("linksLabelText").textContent = session ? "Linked accounts" : "Supported platforms";
+  $("manageLinks").classList.toggle("hidden", !session);
+  const platforms = session ? [...MOCK.platforms].sort((a, b) => Boolean(session.linked[b.name]) - Boolean(session.linked[a.name])) : MOCK.platforms;
+  $("dockLinks").innerHTML = platforms.map((platform) => {
+    const linked = session?.linked[platform.name];
+    const state = linked ? "on" : pasted.has(platform.name) ? (session ? "need" : "on") : "";
+    const note = linked ? `@${escapeHTML(linked.handle)}` : session && pasted.has(platform.name) ? "Needs linking" : "";
+    return `<li class="${state}">${platformLogo(platform)}<span class="dock-link-name">${escapeHTML(platform.name)}${note ? `<span class="muted">${note}</span>` : ""}</span><span class="dot" aria-hidden="true"></span></li>`;
+  }).join("");
+}
+
+function renderSessionList() {
+  if (!session) {
+    $("sessionCount").textContent = "";
+    $("sessionList").innerHTML = '<li class="dock-empty">Log in and every analysis you run is saved here, with the projects and job you chose.</li>';
+    return;
+  }
+  const items = [...session.analyses].sort((a, b) => b.updated.localeCompare(a.updated));
+  $("sessionCount").textContent = items.length ? `· ${items.length}` : "";
+  if (!items.length) {
+    $("sessionList").innerHTML = '<li class="dock-empty">No sessions yet. Run an analysis and it\'s saved here.</li>';
+    return;
+  }
+  const bucket = (iso) => {
+    const days = (Date.now() - new Date(iso)) / 86400000;
+    return days < 1 ? "Today" : days < 7 ? "Previous 7 days" : "Older";
+  };
+  let last = "";
+  $("sessionList").innerHTML = items.map((item) => {
+    const group = bucket(item.updated);
+    const heading = group !== last ? `<li class="session-group">${group}</li>` : "";
+    last = group;
+    const [strong, partial, gaps] = tierCounts(item.result);
+    return `${heading}<li><button type="button" class="session-item${item.id === activeSessionId ? " active" : ""}" data-session="${item.id}" ${item.id === activeSessionId ? 'aria-current="true"' : ""}>
+      <span class="session-dot t${overallTier(item.result)}" aria-hidden="true"></span>
+      <span class="session-text"><strong>${escapeHTML(item.name)}</strong><span class="muted small">${timeAgo(item.updated)} · ${item.projects?.length ?? 0} project${item.projects?.length === 1 ? "" : "s"}</span>
+      <span class="session-tiers small" aria-label="${strong} strong, ${partial} partial, ${gaps} gaps"><span class="t3">${strong}</span><span class="t2">${partial}</span><span class="t1">${gaps}</span></span></span>
+    </button></li>`;
+  }).join("");
+}
+
+function renderDock() {
+  $("dockAvatar").textContent = session ? initials(session.name) : "?";
+  $("dockName").textContent = session ? session.name : "Log in";
+  $("dockEmail").textContent = session ? session.email : "to save your sessions";
+  $("dockProfile").setAttribute("aria-label", session ? `Open your profile, ${session.name}` : "Log in");
+  renderSessionList();
+  renderDockLinks();
+}
+
+function renderSessionHead() {
+  const item = session?.analyses.find((entry) => entry.id === activeSessionId);
+  $("sessionHead").classList.toggle("hidden", !item);
+  if (!item) return;
+  if (document.activeElement !== $("sessionName")) $("sessionName").value = item.name;
+  const projects = item.projects?.length ?? 0;
+  $("sessionMeta").textContent = [`Saved ${dateTime(item.updated)}`, `${projects} project${projects === 1 ? "" : "s"} evaluated`, item.resumeName ? `Resume: ${item.resumeName}` : "", item.example ? "Example data" : ""].filter(Boolean).join(" · ");
+}
+
+function renderAnalyze() {
+  $("anGate").classList.toggle("hidden", Boolean(session));
+  renderDock();
+  renderSessionHead();
+  renderAnalyzeForm();
+}
+
+function clearAnalyzeForm() {
+  $("analyzeForm").reset();
+  setResume(null);
+  pickedProjects = new Set();
+  pickerSeeded = new Set();
+  exampleMode = false;
+  showError("analysisError", "");
+  $("results").classList.add("hidden");
+}
+
+function newSession() {
+  activeSessionId = null;
+  clearAnalyzeForm();
+  renderAnalyze();
+}
+
+function loadSession(id) {
+  const item = session?.analyses.find((entry) => entry.id === id);
+  if (!item) return;
+  activeSessionId = id;
+  clearAnalyzeForm();
+  exampleMode = Boolean(item.example);
+  $("profiles").value = item.profiles;
+  $("job").value = item.job;
+  $("analysisLocation").value = item.location || "all";
+  pickedProjects = new Set(item.projects || []);
+  pickerSeeded = new Set(Object.keys(MOCK.linked_projects));
+  renderAnalyze();
+  renderAssessment(item.result, item.warnings, true);
+  $("dockBody").classList.remove("open");
+}
+
+function saveSession(input, result, warnings) {
+  const now = new Date().toISOString();
+  let item = session.analyses.find((entry) => entry.id === activeSessionId);
+  if (!item) {
+    item = { id: `s${sessionSeq++}`, name: result.title, created: now };
+    session.analyses.push(item);
+  }
+  Object.assign(item, { updated: now, profiles: input.profiles, job: input.job, location: input.location, projects: input.projects || [], resumeName: input.resume?.name || "", result, warnings, example: Boolean(input.example) });
+  activeSessionId = item.id;
+  renderDock();
+  renderSessionHead();
+}
+
+function seedDemoAnalyses() {
+  const seeds = [
+    { name: "Frontend Developer Intern", days: 9, location: "Penang", projects: ["GitHub:taskboard"], profiles: "https://github.com/aisyah-dev",
+      job: "Frontend Developer Intern — Penang\nRequirements: React, TypeScript, accessible UI, responsive CSS and component testing." },
+    { name: "Junior Backend Engineer", days: 3, location: "Kuala Lumpur", projects: ["GitHub:booking-api", "GitHub:taskboard"], profiles: "https://github.com/aisyah-dev",
+      job: "Junior Backend Engineer — Kuala Lumpur\nRequirements: Node.js REST APIs, PostgreSQL, authentication, Docker and automated tests." }
+  ];
+  return seeds.map((seed) => {
+    const { result, warnings } = buildSampleResult({ ...seed, resume: null });
+    const at = new Date(Date.now() - seed.days * 86400000).toISOString();
+    return { id: `s${sessionSeq++}`, name: seed.name, created: at, updated: at, profiles: seed.profiles, job: seed.job, location: seed.location, projects: seed.projects, resumeName: "", result, warnings, example: true };
+  });
+}
+
+function newAccount(name, email) {
+  const account = { name, email, points: 100, contributions: structuredClone(MOCK.contributions), redeemed: [], shares: new Set(), linked: {}, analyses: [], joined: today() };
+  if (email.toLowerCase() === DEMO_EMAIL) {
+    // The demo account comes with linked accounts and two earlier sessions, so the whole flow can be tried at once.
+    const at = today();
+    account.linked = { GitHub: { handle: "aisyah-dev", at }, Kaggle: { handle: "aisyahr", at }, "Hugging Face": { handle: "aisyah-dev", at } };
+    account.analyses = seedDemoAnalyses();
+  }
+  return account;
+}
+
+// ---- Login page ----
+const LOGIN_COPY = {
+  analyze: ["Analyze your fit", "Log in to run your analysis", "We kept everything you typed. Next, link the accounts you pasted so we only analyze profiles that are yours."],
+  contribute: ["Help the community find its next event", "Contributor login", "Share public tech events in Malaysia. We’ll review each listing before it appears in Explore."],
+  rewards: ["Rewards shop", "Log in to see your rewards", "Spend the points you earn from verified event contributions on tech event tickets."],
+  profile: ["Welcome to DeveloperTangan", "Log in", "One account for analyzing your fit, saving your sessions and contributing events."]
+};
+
+function renderLogin() {
+  const [eyebrow, title, intro] = LOGIN_COPY[authNext] || LOGIN_COPY.profile;
+  $("authEyebrow").textContent = eyebrow;
+  $("authTitle").textContent = signup ? "Create your account" : title;
+  $("authIntro").textContent = intro;
+  $("authGuide").classList.toggle("hidden", authNext !== "contribute");
+}
+
+// ---- Profile page and linking ----
+function renderProfile() {
+  if (!session) return;
+  $("profileAvatar").textContent = initials(session.name);
+  $("profileName").textContent = session.name;
+  $("profileEmail").textContent = session.email;
+  const linkedCount = Object.keys(session.linked).length;
+  const verified = session.contributions.filter((item) => item.status === "verified").length;
+  $("profileStats").innerHTML = [
+    ["Linked accounts", `${linkedCount}<span class="muted"> / ${MOCK.platforms.length}</span>`, ""],
+    ["Saved analyses", String(session.analyses.length), "#analyze"],
+    ["Contributor points", String(session.points), "#contribute"],
+    ["Verified events", String(verified), "#contribute"]
+  ].map(([label, value, href]) => `<${href ? `a href="${href}"` : "div"} class="card profile-stat"><strong>${value}</strong><span class="muted small">${label}</span></${href ? "a" : "div"}>`).join("");
+  $("linkedList").innerHTML = [...MOCK.platforms].sort((a, b) => Boolean(session.linked[b.name]) - Boolean(session.linked[a.name])).map((platform) => {
+    const linked = session.linked[platform.name];
+    const method = isOAuth(platform.name) ? "Sign in with " + platform.name : "Profile code";
+    const wanted = linkReturn?.platform === platform.name && !linked;
+    return `<li class="linked-row${linked ? " on" : ""}${wanted ? " wanted" : ""}">${platformLogo(platform)}
+      <span class="linked-main"><strong>${escapeHTML(platform.name)}</strong><span class="muted small">${linked ? `@${escapeHTML(linked.handle)} · linked ${escapeHTML(dateLabel(linked.at))}` : method}</span></span>
+      ${linked ? `<span class="chip ok">✓ Linked</span><button type="button" class="btn small ghost" data-unlink="${escapeHTML(platform.name)}">Unlink</button>` : `<button type="button" class="btn small${wanted ? " primary" : ""}" data-link-platform="${escapeHTML(platform.name)}">Link</button>`}
+    </li>`;
+  }).join("");
+  const items = [...session.analyses].sort((a, b) => b.updated.localeCompare(a.updated));
+  $("profileSessions").innerHTML = items.length
+    ? items.map((item) => `<li><button type="button" class="session-item" data-session="${item.id}"><span class="session-dot t${overallTier(item.result)}" aria-hidden="true"></span><span class="session-text"><strong>${escapeHTML(item.name)}</strong><span class="muted small">${timeAgo(item.updated)} · ${escapeHTML(TIERS[overallTier(item.result)].label)}</span></span></button></li>`).join("")
+    : '<li class="dock-empty">No analyses yet. <a href="#analyze">Run your first one →</a></li>';
+
+  $("profileReturn").classList.toggle("hidden", !linkReturn);
+  if (linkReturn) {
+    const done = Boolean(session.linked[linkReturn.platform]);
+    $("profileReturnTitle").textContent = done ? `${linkReturn.platform} is linked` : `Link ${linkReturn.platform} to continue your analysis`;
+    $("profileReturnText").textContent = done ? "Your analysis is waiting with everything you typed." : `You pasted a ${linkReturn.platform} profile${linkReturn.handle ? ` (@${linkReturn.handle})` : ""}. Link the account below to prove it's yours.`;
+    $("profileReturn").classList.toggle("done", done);
+    if (!done && !linkReturn.opened) {
+      linkReturn.opened = true;
+      openLink(linkReturn.platform, linkReturn.handle);
+    }
+  }
+}
+
+function startLink(platformName, handle) {
+  if (!session) {
+    authNext = "analyze";
+    location.hash = "login";
+    return;
+  }
+  if (location.hash === "#profile") return openLink(platformName, handle);
+  linkReturn = { platform: platformName, handle, opened: false };
+  location.hash = "profile";
+}
+
+function openLink(platformName, handle = "") {
+  const platform = platformNamed(platformName);
+  if (!platform) return;
+  linkTarget = platformName;
+  const oauth = isOAuth(platformName);
+  const code = `DT-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+  $("linkTitle").textContent = `Link ${platformName}`;
+  $("linkBody").innerHTML = oauth
+    ? `<div class="link-explain">${platformLogo(platform)}<div><strong>Sign in with ${escapeHTML(platformName)}</strong><p class="muted small">You'll approve read-only access on ${escapeHTML(platformName)}: your public profile and projects. We never see your password and can't post or change anything.</p></div></div>`
+    : `<div class="link-explain">${platformLogo(platform)}<div><strong>Verify with a profile code</strong><p class="muted small">${escapeHTML(platformName)} has no sign-in for other apps. Put this code in your public ${escapeHTML(platformName)} bio, then press Verify. You can remove it afterwards.</p><p class="link-code"><span class="code">${code}</span><button type="button" class="btn small" data-copy="${code}">Copy</button></p></div></div>`;
+  $("linkHandleLabel").textContent = `Your ${platformName} username`;
+  $("linkHandle").value = handle;
+  $("linkHint").textContent = oauth ? "Demo: no real sign-in happens, the username is taken as given." : "Demo: the code isn't really checked.";
+  $("linkSubmit").textContent = oauth ? `Continue to ${platformName}` : "Verify";
+  $("linkSubmit").disabled = false;
+  showError("linkError", "");
+  openModal("linkModal");
+  $("linkHandle").focus();
+}
+
+function unlinkPlatform(platformName) {
+  delete session.linked[platformName];
+  toast(`${platformName} unlinked.`);
+  renderProfile();
+  renderAnalyzeForm();
+}
+
+function renderAccountUI() {
+  $("accountLink").textContent = session ? initials(session.name) : "Log in";
+  $("accountLink").classList.toggle("signed-in", Boolean(session));
+  $("accountLink").href = session ? "#profile" : "#login";
+  $("accountLink").setAttribute("aria-label", session ? `Your profile, ${session.name}` : "Log in");
+  $("accountLink").title = session ? `${session.name} · Profile` : "Log in";
+  $("qualityRewardsLink").classList.toggle("hidden", !session);
+  renderDock();
+  $("anGate").classList.toggle("hidden", Boolean(session));
+}
+
+function logout() {
+  closeModal();
+  session = null;
+  contribFilter = "all";
+  activeSessionId = null;
+  linkReturn = null;
+  clearAnalyzeForm();
+  renderAccountUI();
+  renderAnalyze();
+  if (PROTECTED_ROUTES.has(location.hash.slice(1))) location.hash = "home";
+  toast("Logged out.");
+}
+
+$("linkForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  let handle = $("linkHandle").value.trim().replace(/^@/, "");
+  const platform = platformNamed(linkTarget);
+  const asUrl = /[/.]/.test(handle) && recognizeProfile(handle) ? profileHost(handle) : null;
+  if (asUrl) handle = profileHandle(asUrl, platform);
+  if (!/^[\w.-]{1,39}$/.test(handle)) return showError("linkError", "Enter just your username, e.g. aisyah-dev.");
+  const name = linkTarget;
+  $("linkSubmit").disabled = true;
+  $("linkSubmit").textContent = isOAuth(name) ? `Waiting for ${name}…` : "Checking your profile…";
+  setTimeout(() => {
+    if (!session || linkTarget !== name) return;
+    session.linked[name] = { handle, at: today() };
+    closeModal();
+    toast(`${name} linked as @${handle}.`);
+    renderProfile();
+    renderAnalyzeForm();
+    if (linkReturn?.platform === name) $("profileReturnBtn").focus();
+  }, 900);
+});
+$("dockProfile").addEventListener("click", () => {
+  if (!session) authNext = "analyze";
+  location.hash = session ? "profile" : "login";
+});
+$("newSession").addEventListener("click", () => {
+  newSession();
+  $("profiles").focus();
+});
+$("dockToggle").addEventListener("click", () => {
+  const open = $("dockBody").classList.toggle("open");
+  $("dockToggle").setAttribute("aria-expanded", String(open));
+  $("dockToggle").querySelector("span").textContent = open ? "−" : "+";
+});
+$("sessionName").addEventListener("input", () => {
+  const item = session?.analyses.find((entry) => entry.id === activeSessionId);
+  if (!item) return;
+  item.name = $("sessionName").value.trim() || item.result.title;
+  renderSessionList();
+});
+$("deleteSession").addEventListener("click", () => {
+  const item = session?.analyses.find((entry) => entry.id === activeSessionId);
+  if (!item || !window.confirm(`Delete "${item.name}"? This can't be undone.`)) return;
+  session.analyses = session.analyses.filter((entry) => entry !== item);
+  newSession();
+  toast("Session deleted.");
+});
+$("pickerGroups").addEventListener("change", (event) => {
+  const key = event.target.dataset.pick;
+  if (!key) return;
+  if (event.target.checked) pickedProjects.add(key);
+  else pickedProjects.delete(key);
+  renderAnalyzeForm();
+});
+$("job").addEventListener("input", renderAnalyzeForm);
+$("profileEdit").addEventListener("click", openAccountModal);
+$("profileLogout").addEventListener("click", logout);
+
+function login(name, email, { navigate = true } = {}) {
   const key = email.toLowerCase();
-  if (!demoAccounts.has(key)) demoAccounts.set(key, { name, email, points: 100, contributions: structuredClone(MOCK.contributions), redeemed: [], shares: new Set() });
+  if (!demoAccounts.has(key)) demoAccounts.set(key, newAccount(name, email));
   session = demoAccounts.get(key);
   $("authForm").reset();
+  renderAccountUI();
   renderContributor();
-  toast("Signed in as a contributor.");
+  toast(`Signed in as ${session.name}.`);
+  if (!navigate) return;
+  const next = authNext || "analyze";
+  authNext = null;
+  location.hash = next;
 }
 
 // Levels by verified events, like map-guide programmes: each level needs more verified events than the last.
@@ -718,39 +1160,36 @@ const CONTRIBUTOR_LEVELS = [
   { min: 6, name: "Community Builder" },
   { min: 10, name: "Community Champion" }
 ];
-const CONTRIBUTION_STEPS = [["submitted", "Submitted"], ["reviewing", "In review"], ["verified", "Verified"]];
-const STATUS_LABELS = { submitted: "Submitted", reviewing: "In review", verified: "Verified", rejected: "Rejected" };
-const STATUS_ICONS = {
-  verified: '<path d="m7 12.5 3.2 3.2L17 9" />',
-  rejected: '<path d="m8 8 8 8M16 8l-8 8" />',
-  reviewing: '<circle cx="11" cy="11" r="4.5" /><path d="m14.5 14.5 3.5 3.5" />',
-  submitted: '<path d="M12 7v5l3 2" />'
-};
+const STATUS_LABELS = { submitted: "Waiting for review", reviewing: "Being checked", verified: "Verified", rejected: "Rejected" };
+const CONTRIB_TABS = [["all", "All"], ["pending", "Waiting"], ["verified", "Verified"], ["rejected", "Rejected"]];
+const POINTS_PER_EVENT = 50;
 let contribFilter = "all";
-
-function contributionStepper(item) {
-  const reached = item.status === "rejected" ? 2 : CONTRIBUTION_STEPS.findIndex(([status]) => status === item.status);
-  return `<ol class="tracker" aria-label="Validation progress">${CONTRIBUTION_STEPS.map(([status, label], index) => {
-    const failed = item.status === "rejected" && index === 2;
-    const state = failed ? "fail" : index < reached || item.status === "verified" ? "done" : index === reached ? "current" : "";
-    return `<li class="${state}"${state === "current" ? ' aria-current="step"' : ""}><span class="tracker-dot" aria-hidden="true"></span>${failed ? "Rejected" : label}</li>`;
-  }).join("")}</ol>`;
-}
 
 function contributionRow(item) {
   const pending = ["submitted", "reviewing"].includes(item.status);
-  const reward = item.status === "verified" ? '<span class="pts earned">+50 pts earned</span>' : pending ? '<span class="pts muted-pts">+50 pts when verified</span>' : '<span class="pts none">No points</span>';
-  return `<article class="contrib-row ${item.status}">
-    <span class="contrib-icon" aria-hidden="true"><svg viewBox="0 0 24 24">${STATUS_ICONS[item.status]}</svg></span>
-    <div class="contrib-main">
-      <div class="contrib-title-row"><p class="item-title">${escapeHTML(item.title)}</p><span class="badge ${item.status}">${STATUS_LABELS[item.status]}</span></div>
-      <p class="item-meta">${escapeHTML(item.type || "Event")} · ${escapeHTML(item.niche)} · ${escapeHTML(item.state)} · ${dateLabel(item.date)}</p>
-      ${contributionStepper(item)}
-      <p class="muted small">${escapeHTML(item.note)}</p>
-      ${item.notes ? `<p class="small">Your notes: ${escapeHTML(item.notes)}</p>` : ""}
-    </div>
-    <div class="contrib-side">${reward}${pending ? `<button class="btn small" data-review="${escapeHTML(item.id)}" title="Demo only: moves this contribution to the next validation step">Complete review</button>` : ""}</div>
-  </article>`;
+  const points = item.status === "verified" ? `+${POINTS_PER_EVENT}` : pending ? `up to ${POINTS_PER_EVENT}` : "0";
+  const reason = item.status === "rejected" ? `<p class="cx-reason">${escapeHTML(item.note.replace(/\s*No points awarded\.?$/, ""))}</p>` : "";
+  return `<div class="cx-row ${item.status}" role="row">
+    <div class="cx-main" role="cell"><p class="cx-title">${escapeHTML(item.title)}</p><p class="cx-sub">${escapeHTML(item.type || "Event")} · ${escapeHTML(item.niche)} · ${escapeHTML(item.state)}</p>${reason}</div>
+    <div class="cx-date" role="cell">${dateLabel(item.date)}</div>
+    <div class="cx-status" role="cell"><span class="cx-dot" aria-hidden="true"></span>${STATUS_LABELS[item.status]}${pending ? `<button type="button" class="cx-demo" data-review="${escapeHTML(item.id)}" title="Demo only: moves this event to the next review step">Simulate review</button>` : ""}</div>
+    <div class="cx-pts${pending ? " pending" : ""}" role="cell" aria-label="${item.status === "verified" ? `${POINTS_PER_EVENT} points earned` : pending ? `Up to ${POINTS_PER_EVENT} points once verified` : "No points"}">${points}</div>
+  </div>`;
+}
+
+// Three stops on the level track: the level before yours, yours and the next one (shifted at the ends).
+function levelTrackHTML(verified, levelIndex) {
+  const start = Math.max(0, Math.min(levelIndex - 1, CONTRIBUTOR_LEVELS.length - 3));
+  const stops = CONTRIBUTOR_LEVELS.slice(start, start + 3);
+  const position = levelIndex - start;
+  const current = CONTRIBUTOR_LEVELS[levelIndex];
+  const next = CONTRIBUTOR_LEVELS[levelIndex + 1];
+  const toward = next && position < 2 ? (verified - current.min) / (next.min - current.min) : 0;
+  const fill = next ? Math.min(100, (position + toward) * 50) : 100;
+  return `<li class="cx-track-line" aria-hidden="true"><span style="width:${fill}%"></span></li>${stops.map((level, index) => {
+    const state = index < position ? "done" : index === position ? "current" : "";
+    return `<li class="cx-stop ${state}"${state === "current" ? ' aria-current="step"' : ""}><span class="cx-node" aria-hidden="true"></span><span class="cx-stop-name">${escapeHTML(level.name)}</span></li>`;
+  }).join("")}`;
 }
 
 function renderContributor() {
@@ -759,38 +1198,35 @@ function renderContributor() {
   if (!session) return;
   $("qualityRewardsLink").classList.remove("hidden");
   const groups = {
+    all: session.contributions,
     pending: session.contributions.filter((item) => ["submitted", "reviewing"].includes(item.status)),
     verified: session.contributions.filter((item) => item.status === "verified"),
     rejected: session.contributions.filter((item) => item.status === "rejected")
   };
   const verified = groups.verified.length;
-  const pending = groups.pending.length;
   const levelIndex = CONTRIBUTOR_LEVELS.findLastIndex((level) => verified >= level.min);
   const level = CONTRIBUTOR_LEVELS[levelIndex];
   const nextLevel = CONTRIBUTOR_LEVELS[levelIndex + 1];
-  $("dashName").textContent = `Welcome back, ${session.name}`;
-  $("dashAvatar").textContent = session.name.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase();
-  $("dashLevel").innerHTML = `<span class="level-pill">Level ${levelIndex + 1} · ${escapeHTML(level.name)}</span>${nextLevel ? `<span class="muted small">${nextLevel.min - verified} more verified ${nextLevel.min - verified === 1 ? "event" : "events"} to reach ${escapeHTML(nextLevel.name)}</span>` : '<span class="muted small">Top level reached</span>'}`;
-
-  $("statPoints").textContent = session.points.toLocaleString();
-  const next = MOCK.rewards.filter((reward) => !session.redeemed.some((item) => item.id === reward.id)).sort((x, y) => x.cost - y.cost).find((reward) => reward.cost > session.points);
   const affordable = MOCK.rewards.filter((reward) => reward.cost <= session.points && !session.redeemed.some((item) => item.id === reward.id)).length;
-  const pct = next ? Math.round((session.points / next.cost) * 100) : 100;
-  $("nextRewardText").textContent = next ? `${next.cost - session.points} pts to ${next.title}` : "You can afford every reward";
-  $("nextRewardCount").textContent = next ? `${session.points} / ${next.cost}` : "";
-  $("nextRewardFill").style.width = `${pct}%`;
-  $("nextRewardBar").setAttribute("aria-valuenow", String(pct));
-  $("statVerified").textContent = verified;
-  $("statVerifiedHint").textContent = `${verified * 50} pts earned from events${affordable ? ` · ${affordable} reward${affordable === 1 ? "" : "s"} ready to redeem` : ""}`;
-  $("statPending").textContent = pending;
-  $("statPendingHint").textContent = pending ? `Up to ${pending * 50} pts once verified` : "Nothing waiting. Submit an event!";
+  const cheapest = MOCK.rewards.filter((reward) => !session.redeemed.some((item) => item.id === reward.id)).sort((x, y) => x.cost - y.cost)[0];
 
-  const filters = [["all", "All", session.contributions.length], ["pending", "Pending", pending], ["verified", "Verified", verified], ["rejected", "Rejected", groups.rejected.length]];
-  $("contribFilters").innerHTML = filters.map(([key, label, count]) => `<button type="button" data-contrib-filter="${key}" aria-pressed="${contribFilter === key}">${label} <span>${count}</span></button>`).join("");
-  const shown = contribFilter === "all" ? session.contributions : groups[contribFilter];
+  $("dashName").textContent = `${session.name}, ${level.name}`;
+  $("statPoints").textContent = session.points.toLocaleString();
+  const toGo = nextLevel ? nextLevel.min - verified : 0;
+  const levelText = nextLevel
+    ? `<strong>${toGo === 1 ? "One more verified event" : `${toGo} more verified events`}</strong> and you’re a ${escapeHTML(nextLevel.name)}.`
+    : "<strong>You’ve reached the top level.</strong> Thank you for keeping the community informed.";
+  const rewardText = affordable
+    ? ` <a href="#rewards">${affordable} ${affordable === 1 ? "ticket is" : "tickets are"} ready to redeem</a>.`
+    : cheapest ? ` ${cheapest.cost - session.points} more points for your first <a href="#rewards">event ticket</a>.` : "";
+  $("dashLevel").innerHTML = levelText + rewardText;
+  $("levelTrack").innerHTML = levelTrackHTML(verified, levelIndex);
+
+  $("contribFilters").innerHTML = CONTRIB_TABS.map(([key, label]) => `<button type="button" role="tab" data-contrib-filter="${key}" aria-selected="${contribFilter === key}">${label}<span>${groups[key].length}</span></button>`).join("");
+  const shown = groups[contribFilter];
   $("contribList").innerHTML = shown.map(contributionRow).join("") || (session.contributions.length
-    ? `<p class="empty">No ${contribFilter} contributions.</p>`
-    : '<div class="contrib-empty"><p><strong>No contributions yet.</strong></p><p class="muted small">Share an upcoming event to earn your first 50 points.</p><button class="btn primary small" data-open-contribute>+ New contribution</button></div>');
+    ? `<p class="cx-empty">No ${contribFilter === "pending" ? "events waiting for review" : `${contribFilter} events`}.</p>`
+    : '<div class="cx-empty"><p><strong>You haven’t sent in any events yet.</strong></p><p class="muted small">Add an upcoming tech event to earn your first 50 points.</p><button class="btn primary small" data-open-contribute>Add an event</button></div>');
 }
 
 // Rewards shop: tech event tickets in a featured carousel, a filterable card grid and a filter sidebar, like an online item shop.
@@ -993,13 +1429,13 @@ function reviewContribution(id) {
   if (item.status === "submitted") {
     item.status = "reviewing";
     item.note = "Validation started. Complete the review again to finish.";
-    toast("Contribution moved to review. No points awarded yet.");
+    toast("Your event is being checked.");
   } else {
     const duplicate = events.some((event) => (item.link && item.link === event.link) || (item.title.toLowerCase() === event.title.toLowerCase() && item.date === event.date));
     if (duplicate || item.date < today()) {
       item.status = "rejected";
       item.note = duplicate ? "This event is already in the public feed. No points awarded." : "The event date has passed. No points awarded.";
-      toast("Contribution rejected.");
+      toast("Event rejected. See the reason in the list.");
     } else {
       item.status = "verified";
       item.note = "Validation complete. Published to the public feed. +50 points awarded.";
@@ -1025,25 +1461,26 @@ setTheme(savedTheme === "dark" ? "dark" : "light", false);
 $("themeToggle").addEventListener("click", () => {
   setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
 });
-renderPlatforms();
+renderAccountUI();
 route();
 window.addEventListener("hashchange", route);
 
-$("platformsToggle").addEventListener("click", () => {
-  const open = $("platforms").classList.toggle("open");
-  $("platformsToggle").setAttribute("aria-expanded", open);
-  $("platformsToggle").querySelector("span").textContent = open ? "−" : "+";
-});
 $("profiles").addEventListener("input", () => {
   showError("analysisError", "");
-  renderPlatforms();
+  exampleMode = false;
+  renderAnalyzeForm();
 });
+// Try an example: signs you in to the demo account if needed (linked accounts + two earlier sessions), then runs
+// a new session on the sample profiles and job.
 $("fillSample").addEventListener("click", () => {
+  if (analysisRunning) return;
+  if (!session) login("Aisyah Rahman", DEMO_EMAIL, { navigate: false });
+  newSession();
+  exampleMode = true;
   $("profiles").value = MOCK.sample.profiles;
   $("job").value = MOCK.sample.job;
-  setResume(null);
-  renderPlatforms();
-  runAnalysis({ profiles: MOCK.sample.profiles, job: MOCK.sample.job, resume: null });
+  renderAnalyzeForm();
+  runAnalysis({ profiles: MOCK.sample.profiles, job: MOCK.sample.job, resume: null, location: $("analysisLocation").value, projects: pickerKeys(), example: true });
 });
 $("resume").addEventListener("change", () => pickResume($("resume").files[0]));
 $("resumeDrop").addEventListener("click", () => $("resume").click());
@@ -1065,15 +1502,26 @@ $("analysisLocation").addEventListener("change", renderUpskilling);
 $("analyzeForm").addEventListener("submit", (event) => {
   event.preventDefault();
   const lines = profileLines();
-  if (!lines.length || lines.some((line) => !recognizeProfile(line) && !retiredProfile(line))) {
-    showError("analysisError", "Enter a supported public profile URL on each line. Open Supported platforms to see the list.");
+  if (!lines.length) return showError("analysisError", "Paste at least one profile link.");
+  if (!session) {
+    // Keep what was typed (the form stays as it is) and come back here after logging in.
+    authNext = "analyze";
+    location.hash = "login";
+    toast("Log in to run your analysis. We kept what you typed.");
     return;
   }
-  if (!$("job").value.trim()) {
-    showError("analysisError", "Add a target job or a short description of the role.");
-    return;
+  const checks = lines.map(checkProfileLine);
+  if (checks.some((check) => check.state === "unknown")) {
+    return showError("analysisError", "Enter a supported profile URL on each line. The left panel lists the supported platforms.");
   }
-  runAnalysis({ profiles: $("profiles").value, job: $("job").value, resume: resumeFile });
+  const unlinked = checks.find((check) => check.state === "unlinked");
+  if (unlinked) return showError("analysisError", `Link your ${unlinked.platform.name} account before analyzing it: press "Link ${unlinked.platform.name}" next to the profile.`);
+  const mismatch = checks.find((check) => check.state === "mismatch");
+  if (mismatch) return showError("analysisError", `${mismatch.line} isn't your linked ${mismatch.platform.name} account (@${mismatch.linked.handle}). You can only analyze profiles you own.`);
+  const projects = pickerKeys();
+  if (projects && !projects.length) return showError("analysisError", "Pick at least one project to evaluate.");
+  if (!$("job").value.trim()) return showError("analysisError", "Add a target job or a short description of the role.");
+  runAnalysis({ profiles: $("profiles").value, job: $("job").value, resume: resumeFile, location: $("analysisLocation").value, projects, example: exampleMode });
 });
 
 $("communityFilter").addEventListener("change", renderExplore);
@@ -1166,9 +1614,9 @@ $("authSwitch").addEventListener("click", (event) => {
   signup = !signup;
   $("nameField").classList.toggle("hidden", !signup);
   $("authName").required = signup;
-  $("authTitle").textContent = signup ? "Become a contributor" : "Contributor login";
+  renderLogin();
   $("authSubmit").textContent = signup ? "Create account" : "Log in";
-  $("authSwitchText").textContent = signup ? "Already a contributor?" : "New here?";
+  $("authSwitchText").textContent = signup ? "Already have an account?" : "New here?";
   $("authSwitch").textContent = signup ? "Log in" : "Create an account";
 });
 $("authForm").addEventListener("submit", (event) => {
@@ -1199,14 +1647,14 @@ $("contribForm").addEventListener("submit", (event) => {
   });
   closeModal();
   renderContributor();
-  toast("Contribution submitted. Follow its progress from your dashboard.");
+  toast("Event sent in. Follow its review below.");
 });
-$("openAccount").addEventListener("click", () => {
+function openAccountModal() {
   $("accName").value = session.name;
   $("accEmail").value = session.email;
   $("accPass").value = "";
   openModal("accountModal");
-});
+}
 $("accountForm").addEventListener("submit", (event) => {
   event.preventDefault();
   const name = $("accName").value.trim();
@@ -1222,23 +1670,23 @@ $("accountForm").addEventListener("submit", (event) => {
   $("accPass").value = "";
   closeModal();
   renderContributor();
+  renderAccountUI();
+  if (location.hash === "#profile") renderProfile();
   toast(passwordChanged ? "Profile saved. Password updated." : "Profile saved.");
 });
-$("logoutBtn").addEventListener("click", () => {
-  closeModal();
-  session = null;
-  contribFilter = "all";
-  $("qualityRewardsLink").classList.add("hidden");
-  if (location.hash === "#rewards") location.hash = "contribute";
-  renderContributor();
-  $("demoLogin").focus();
-  toast("Logged out.");
-});
+$("logoutBtn").addEventListener("click", logout);
 
 document.addEventListener("click", async (event) => {
   const button = event.target.closest("button");
   if (button?.hasAttribute("data-close") || event.target === activeModal) return closeModal();
   if (!button) return;
+  if (button.dataset.session) {
+    loadSession(button.dataset.session);
+    if (location.hash !== "#analyze") location.hash = "analyze";
+    return;
+  }
+  if (button.dataset.linkPlatform) return startLink(button.dataset.linkPlatform, button.dataset.linkHandle || "");
+  if (button.dataset.unlink && session) return unlinkPlatform(button.dataset.unlink);
   const { sub, project, resource, job, community, niche, review, reward, share, copy } = button.dataset;
   if (button.dataset.contribFilter) {
     contribFilter = button.dataset.contribFilter;
@@ -1304,7 +1752,7 @@ document.addEventListener("click", async (event) => {
   if (copy) {
     try {
       await navigator.clipboard.writeText(copy);
-      toast("Voucher code copied.");
+      toast("Copied.");
     } catch {
       toast(`Copy this code manually: ${copy}`);
     }

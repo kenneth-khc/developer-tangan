@@ -32,6 +32,28 @@ const MOCK = {
     profiles: "https://github.com/aisyah-dev\nhttps://www.kaggle.com/aisyahr\nhttps://huggingface.co/aisyah-dev",
     job: "Junior Machine Learning Engineer — Kuala Lumpur\nRequirements: Python, data preparation with pandas, model evaluation, deploying models with FastAPI, and Docker."
   },
+  // Demo data for the Analyze session flow: what a linked account exposes for "Projects to evaluate".
+  // Real linking would list these through each platform's API after the user authorizes DeveloperTangan.
+  linked_projects: {
+    GitHub: [
+      { name: "ml-starter", description: "Feature pipeline and model evaluation for a retail dataset", language: "Python", stars: 14, pinned: true },
+      { name: "taskboard", description: "Accessible React task board with form validation", language: "TypeScript", stars: 9, pinned: true },
+      { name: "booking-api", description: "REST booking API with auth, migrations and tests", language: "TypeScript", stars: 6, pinned: true },
+      { name: "log-triage", description: "Script that groups suspicious log lines for review", language: "Python", stars: 3, pinned: false },
+      { name: "uni-assignments", description: "Coursework from first and second year", language: "Java", stars: 0, pinned: false },
+      { name: "dotfiles", description: "Editor and shell configuration", language: "Shell", stars: 1, pinned: false }
+    ],
+    Kaggle: [
+      { name: "retail-demand", description: "Notebook: demand forecasting, data prep and evaluation", language: "Notebook", stars: 21, pinned: true },
+      { name: "titanic-baseline", description: "Notebook: first competition baseline", language: "Notebook", stars: 2, pinned: false }
+    ],
+    "Hugging Face": [
+      { name: "sentiment-playground", description: "Space: try a fine-tuned sentiment model in the browser", language: "Space", stars: 5, pinned: true }
+    ]
+  },
+  // How each platform is linked. OAuth: the platform asks the user to authorize read-only access.
+  // Bio code: the user puts a one-time code in their public profile and we check it's there.
+  oauth_platforms: ["GitHub", "GitLab", "Hugging Face", "Stack Overflow"],
   assessments: {
     ml: {
       title: "Machine Learning Engineer", niche: "AI / Machine learning",
