@@ -6,7 +6,9 @@ optionally narrowed by `language:`, which matches a user's predominant repositor
 
 - Search has no OR across locations, so each state is a list of terms queried separately. Every later term excludes
   the earlier ones (`-location:Selangor`), so a profile saying "Petaling Jaya, Selangor" is counted once.
-- Several `language:` qualifiers in one query are ORed, so each niche costs one query per term.
+- Several `language:` qualifiers in one query are ORed, so each niche costs one query per term. Repeated `location:`
+  qualifiers are ORed too, so a term can't be narrowed with `location:Malaysia`: ambiguous city names (George Town)
+  are left out instead.
 - Cybersecurity has no language signal, so it is reported as null (not measurable), never as 0.
 - The search API allows 30 queries/min with GITHUB_TOKEN and 10 without; the refresh paces itself on the
   X-RateLimit headers and Retry-After.
@@ -41,8 +43,7 @@ NICHE_LANGUAGES: dict[str, list[str] | None] = {
 
 @dataclass(frozen=True)
 class Term:
-    phrase: str  # matched with location:"phrase"
-    extra: str = ""  # extra qualifiers for ambiguous names, e.g. location:Malaysia
+    phrase: str  # matched with location:"phrase"; must not be ambiguous outside Malaysia
 
 
 # Each state: its name first, then big cities people write without the state. Names that contain the state already
@@ -60,8 +61,6 @@ STATE_TERMS: dict[str, list[Term]] = {
     "Penang": [
         Term("Penang"),
         Term("Pulau Pinang"),
-        Term("George Town", "location:Malaysia"),
-        Term("Georgetown", "location:Malaysia"),
         Term("Bayan Lepas"),
     ],
     "Johor": [Term("Johor")],
@@ -73,7 +72,7 @@ STATE_TERMS: dict[str, list[Term]] = {
     "Pahang": [Term("Pahang"), Term("Kuantan")],
     "Perlis": [Term("Perlis"), Term("Kangar")],
     "Sabah": [Term("Sabah"), Term("Kota Kinabalu")],
-    "Sarawak": [Term("Sarawak"), Term("Kuching"), Term("Miri", "location:Malaysia")],
+    "Sarawak": [Term("Sarawak"), Term("Kuching"), Term("Miri")],
     "Terengganu": [Term("Terengganu")],
     "Putrajaya": [Term("Putrajaya")],
     "Labuan": [Term("Labuan")],
@@ -88,9 +87,9 @@ def location_queries(terms: list[Term]) -> list[str]:
     """One query per term; each excludes the terms before it so profiles are counted once."""
     queries = []
     for index, term in enumerate(terms):
-        parts = [f"location:{_quote(term.phrase)}", term.extra]
+        parts = [f"location:{_quote(term.phrase)}"]
         parts += [f"-location:{_quote(earlier.phrase)}" for earlier in terms[:index]]
-        queries.append(" ".join(p for p in parts if p))
+        queries.append(" ".join(parts))
     return queries
 
 

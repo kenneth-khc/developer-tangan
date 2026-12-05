@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.main import create_app
 from app.supply import is_stale, refresh_supply
-from app.supply.github import SEARCH_URL, Term, count_developers, location_queries, plan
+from app.supply.github import SEARCH_URL, STATE_TERMS, Term, count_developers, location_queries, plan
 from app.supply.opendosm import API as DOSM_API
 from app.supply.opendosm import fetch_workforce
 
@@ -15,12 +15,18 @@ async def no_sleep(_seconds: float) -> None:
 
 
 def test_location_queries_exclude_earlier_terms():
-    terms = [Term("Selangor"), Term("Petaling Jaya"), Term("George Town", "location:Malaysia")]
+    terms = [Term("Selangor"), Term("Petaling Jaya"), Term("Shah Alam")]
     assert location_queries(terms) == [
         "location:Selangor",
         'location:"Petaling Jaya" -location:Selangor',
-        'location:"George Town" location:Malaysia -location:Selangor -location:"Petaling Jaya"',
+        'location:"Shah Alam" -location:Selangor -location:"Petaling Jaya"',
     ]
+
+
+def test_queries_never_repeat_a_positive_location():
+    # GitHub ORs repeated location: qualifiers, so `location:X location:Malaysia` would count all of Malaysia.
+    for _, _, query in plan(list(STATE_TERMS)):
+        assert sum(part.startswith("location:") for part in query.split()) == 1, query
 
 
 def test_plan_has_total_and_measurable_niches_per_term():

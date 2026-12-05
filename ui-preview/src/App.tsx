@@ -98,11 +98,11 @@ function useTheme(): [Theme, () => void] {
 
 const API_MODE_KEY = "api-mode"
 
-export type Route = "analyze" | "explore" | "contribute"
+export type Route = "analyze" | "explore" | "contribute" | "rewards"
 const ROUTES: Route[] = ["analyze", "explore", "contribute"]
 const routeOf = (): Route => {
   const hash = location.hash.slice(1)
-  return ROUTES.includes(hash as Route) ? (hash as Route) : "analyze"
+  return ROUTES.includes(hash as Route) || hash === "rewards" ? (hash as Route) : "analyze"
 }
 
 function useRoute(): Route {
@@ -134,6 +134,11 @@ const HEROES: Record<Route, { badge: string; title: string; text: string }> = {
     title: "Share events, earn rewards.",
     text: "Report Malaysian tech events, follow their validation, and redeem points for partner vouchers and badges.",
   },
+  rewards: {
+    badge: "A thank you for building the community",
+    title: "Quality rewards",
+    text: "Redeem your contribution points for partner perks and community recognition.",
+  },
 }
 
 export default function App() {
@@ -146,6 +151,7 @@ export default function App() {
   const live = reachable && preferLive
   const [events, setEvents] = useState<EventItem[]>([])
   const [toast, setToast] = useState<{ id: number; message: string } | null>(null)
+  const [contributorLoggedIn, setContributorLoggedIn] = useState(false)
   useEffect(() => {
     const use = (loaded: StaticData, isReachable: boolean) => {
       setData(loaded)
@@ -194,6 +200,7 @@ export default function App() {
         live={live}
         apiBusy={!data || probing}
         onToggleApi={() => void toggleApi()}
+        contributorLoggedIn={contributorLoggedIn}
       />
       <main className="mx-auto max-w-5xl px-5 pb-24">
         <Hero key={route} theme={theme} {...HEROES[route]} />
@@ -248,6 +255,7 @@ function Header({
   live,
   apiBusy,
   onToggleApi,
+  contributorLoggedIn,
 }: {
   theme: Theme
   route: Route
@@ -255,6 +263,7 @@ function Header({
   live: boolean
   apiBusy: boolean
   onToggleApi: () => void
+  contributorLoggedIn: boolean
 }) {
   return (
     <header className="sticky top-0 z-20 border-b bg-background/80 backdrop-blur-md dark:bg-[#010409]/85">
@@ -290,6 +299,14 @@ function Header({
             className={cn("size-2 rounded-full", live ? "bg-emerald-500" : "bg-muted-foreground/40", apiBusy && "animate-pulse")}
           />
           Live API
+        </Button>
+        <Button
+          asChild
+          variant="outline"
+          size="sm"
+          className={contributorLoggedIn ? "" : "hidden"}
+        >
+          <a href="#rewards" aria-current={route === "rewards" ? "page" : undefined}>Quality rewards</a>
         </Button>
         <Button
           variant="ghost"

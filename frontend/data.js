@@ -2,18 +2,18 @@
 
 const MOCK = {
   platforms: [
-    { name: "GitHub", host: "github.com" },
-    { name: "GitLab", host: "gitlab.com" },
+    { name: "GitHub", host: "github.com", icon: "github.svg" },
+    { name: "GitLab", host: "gitlab.com", icon: "gitlab.svg" },
     { name: "picoCTF", host: "picoctf.org" },
-    { name: "CTFtime", host: "ctftime.org" },
-    { name: "Kaggle", host: "kaggle.com" },
-    { name: "Hugging Face", host: "huggingface.co" },
-    { name: "itch.io", host: "itch.io" },
-    { name: "Credly", host: "credly.com" },
-    { name: "LeetCode", host: "leetcode.com" },
-    { name: "Devpost", host: "devpost.com" },
-    { name: "Stack Overflow", host: "stackoverflow.com" },
-    { name: "Codeforces", host: "codeforces.com" }
+    { name: "CTFtime", host: "ctftime.org", icon: "ctftime.png" },
+    { name: "Kaggle", host: "kaggle.com", icon: "kaggle.svg" },
+    { name: "Hugging Face", host: "huggingface.co", icon: "huggingface.svg" },
+    { name: "itch.io", host: "itch.io", icon: "itchdotio.svg" },
+    { name: "Credly", host: "credly.com", icon: "credly.svg" },
+    { name: "LeetCode", host: "leetcode.com", icon: "leetcode.svg" },
+    { name: "Devpost", host: "devpost.com", icon: "devpost.svg" },
+    { name: "Stack Overflow", host: "stackoverflow.com", icon: "stackoverflow.svg" },
+    { name: "Codeforces", host: "codeforces.com", icon: "codeforces.svg" }
   ],
   states: ["Kuala Lumpur", "Selangor", "Penang", "Johor", "Perak", "Kedah", "Kelantan", "Melaka", "Negeri Sembilan", "Pahang", "Perlis", "Sabah", "Sarawak", "Terengganu", "Putrajaya", "Labuan"],
   niches: [

@@ -10,7 +10,7 @@ Guidance for Claude Code (and humans) working in this repo.
 2. A local LLM rates each job requirement against evidence found in those profiles.
 3. It suggests unique projects that close the gaps, plus events, courses, and live jobs that fit the user's current level.
 
-The full spec is in `idea.txt`, and the pitch narrative is in `slide_ok.html`.
+The full spec is in `idea.txt`, and the pitch narrative is in `frontend/slide_ok.html`.
 
 ## Repo map
 
@@ -18,12 +18,12 @@ The full spec is in `idea.txt`, and the pitch narrative is in `slide_ok.html`.
 backend/       Python FastAPI service: scraping → BM25 → local LLM (Ollama via LangChain). Also serves frontend/.
 frontend/      Vanilla HTML/CSS/JS SPA. No framework, no build step, no package.json.
   index.html   All 3 views + modals. Loads only api.js.
+  slide_ok.html  Pitch deck.
   api.js       API client. Fetches /api/static into global `DATA`, then injects app.js.
   app.js       All logic/rendering. Hash routing: #analyze, #explore, #contribute. Reads `DATA` at load time.
   explore-map.js + vendor/three-0.128.0/ + assets/   3D/2D Malaysia map, lazy-loaded by app.js.
 map-demo/      Offline map generator (map.py, needs shapely) and a standalone demo. Synthetic data.
 idea.txt       Product spec.
-slide_ok.html  Pitch deck.
 ```
 
 ## Running
