@@ -30,6 +30,20 @@ export interface Place {
 const sum = (rows: Counts[], key: keyof Counts, nicheIndex: number) =>
   (nicheIndex >= 0 ? [rows[nicheIndex]] : rows).reduce((total, row) => total + row[key], 0)
 
+// Demand and Supply each sit in their own box, tinted like the map's demand (amber) and supply (teal) colours, so the
+// two halves of the evidence read as separate. In dark mode Demand is blue: the dark amber tint read as red.
+const PANEL = "grid content-start gap-3 overflow-hidden rounded-xl border px-4 pb-4"
+const PANEL_TONE = {
+  demand: "border-amber-200 dark:border-blue-900/70",
+  supply: "border-teal-200 dark:border-teal-900/70",
+}
+const PANEL_HEAD = "-mx-4 mb-1 flex items-center gap-2 border-b px-4 py-2.5 text-sm font-semibold"
+const PANEL_HEAD_TONE = {
+  demand: "border-amber-200 bg-amber-50 dark:border-blue-900/70 dark:bg-blue-950/40",
+  supply: "border-teal-200 bg-teal-50 dark:border-teal-900/70 dark:bg-teal-950/40",
+}
+const PANEL_DOT = { demand: "bg-amber-500 dark:bg-blue-400", supply: "bg-teal-500" }
+
 export function SampleEvidence({ data, events, place, rows, previous, period, nicheIndex, onEvent }: {
   data: StaticData
   events: EventItem[]
@@ -58,9 +72,12 @@ export function SampleEvidence({ data, events, place, rows, previous, period, ni
   const maxSupply = Math.max(1, ...supplyRows.map(({ now }) => now))
 
   return (
-    <div className="grid gap-8 md:grid-cols-2">
-      <section className="grid content-start gap-3">
-        <h4 className="text-sm font-semibold">Demand · job openings</h4>
+    <div className="grid items-start gap-4 md:grid-cols-2">
+      <section className={cn(PANEL, PANEL_TONE.demand)}>
+        <h4 className={cn(PANEL_HEAD, PANEL_HEAD_TONE.demand)}>
+          <span aria-hidden className={cn("size-2 rounded-full", PANEL_DOT.demand)} />
+          Demand <span className="font-normal text-muted-foreground">· job openings</span>
+        </h4>
         <Stats>
           <Stat value={openings} label="open roles" />
           <Stat text={change(openings, previous && sum(previous, "demand", nicheIndex))} label={vs} />
@@ -86,8 +103,11 @@ export function SampleEvidence({ data, events, place, rows, previous, period, ni
         <Muted>Illustrative postings sized to the region's openings.</Muted>
       </section>
 
-      <section className="grid content-start gap-3">
-        <h4 className="text-sm font-semibold">Supply · talent and activity</h4>
+      <section className={cn(PANEL, PANEL_TONE.supply)}>
+        <h4 className={cn(PANEL_HEAD, PANEL_HEAD_TONE.supply)}>
+          <span aria-hidden className={cn("size-2 rounded-full", PANEL_DOT.supply)} />
+          Supply <span className="font-normal text-muted-foreground">· talent and activity</span>
+        </h4>
         <Stats>
           <Stat value={profiles} label="profiles" />
           <Stat value={submissions} label="profile submissions this quarter" />
@@ -145,9 +165,12 @@ export function LiveEvidence({ data, events, place, nicheIndex, postings, demand
 }) {
   const niche = nicheIndex >= 0 ? data.niches[nicheIndex].name : null
   return (
-    <div className="grid gap-8 md:grid-cols-2">
-      <section className="grid content-start gap-3">
-        <h4 className="text-sm font-semibold">Demand · live job postings</h4>
+    <div className="grid items-start gap-4 md:grid-cols-2">
+      <section className={cn(PANEL, PANEL_TONE.demand)}>
+        <h4 className={cn(PANEL_HEAD, PANEL_HEAD_TONE.demand)}>
+          <span aria-hidden className={cn("size-2 rounded-full", PANEL_DOT.demand)} />
+          Demand <span className="font-normal text-muted-foreground">· live job postings</span>
+        </h4>
         {demandOn ? (
           <LivePostings postings={postings} niche={niche} place={place} />
         ) : (
@@ -156,8 +179,11 @@ export function LiveEvidence({ data, events, place, nicheIndex, postings, demand
         <RegionEvents events={events} place={place} niche={niche} onEvent={onEvent} />
         <RegionInstitutions institutions={data.institutions} place={place} niche={niche} />
       </section>
-      <section className="grid content-start gap-3">
-        <h4 className="text-sm font-semibold">Supply · developers and workforce</h4>
+      <section className={cn(PANEL, PANEL_TONE.supply)}>
+        <h4 className={cn(PANEL_HEAD, PANEL_HEAD_TONE.supply)}>
+          <span aria-hidden className={cn("size-2 rounded-full", PANEL_DOT.supply)} />
+          Supply <span className="font-normal text-muted-foreground">· developers and workforce</span>
+        </h4>
         <SupplyEvidence supply={supply} niche={niche} place={place} />
       </section>
     </div>

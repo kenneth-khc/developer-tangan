@@ -11,6 +11,8 @@ interface NumberTickerProps extends ComponentPropsWithoutRef<"span"> {
   decimalPlaces?: number
   /** Seconds for the count. Every counter in the app uses the same 0.8 s. */
   duration?: number
+  /** Called once the count reaches its value. */
+  onComplete?: () => void
 }
 
 export function NumberTicker({
@@ -21,11 +23,17 @@ export function NumberTicker({
   className,
   decimalPlaces = 0,
   duration = 0.8,
+  onComplete,
   ...props
 }: NumberTickerProps) {
   const ref = useRef<HTMLSpanElement>(null)
   const motionValue = useMotionValue(direction === "down" ? value : startValue)
   const isInView = useInView(ref, { once: true, margin: "0px" })
+  // kept in a ref so a new callback on each render doesn't restart the count
+  const onCompleteRef = useRef(onComplete)
+  useEffect(() => {
+    onCompleteRef.current = onComplete
+  })
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null
@@ -33,7 +41,7 @@ export function NumberTicker({
     if (isInView) {
       timer = setTimeout(() => {
         const target = direction === "down" ? startValue : value
-        animate(motionValue, target, { duration, ease: "easeOut" })
+        animate(motionValue, target, { duration, ease: "easeOut", onComplete: () => onCompleteRef.current?.() })
       }, delay * 1000)
     }
 

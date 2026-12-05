@@ -81,7 +81,7 @@ export function ExploreMap({ geometry, failed, niches, labels, unmeasured, rows,
     scene?.update(selected, metric, nicheIndex)
   }, [scene, data, niches, labels, unmeasured, rows, history, selected, metric, nicheIndex])
 
-  const status = failed || error ? "The map couldn't load. Use the list below to explore the same figures." : !scene ? "Loading the map…" : ""
+  const status = failed || error ? "The map couldn't load. Use “Find a state or district” above to explore the same figures." : !scene ? "Loading the map…" : ""
   return (
     <div className="explore-map-viewport relative h-[clamp(300px,42vw,470px)] overflow-hidden rounded-xl bg-[#0b1618]">
       <div ref={stageRef} className="explore-map-stage" />

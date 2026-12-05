@@ -13,6 +13,7 @@ const events = structuredClone(MOCK.events);
 let session = null;
 let signup = false;
 let assessment = null;
+let currentPlan = [];
 let activeModal = null;
 let returnFocus = null;
 let toastTimer;
@@ -64,7 +65,7 @@ function populateSelect(id, values, firstLabel) {
 function setTheme(theme, persist = true) {
   const dark = theme === "dark";
   document.documentElement.dataset.theme = dark ? "dark" : "light";
-  $("brandLogo").src = dark ? "logo/devtangan_split_dark_white.svg" : "logo/devtangan%20logo%20split%20dark%20.svg";
+  $("brandLogo").src = dark ? "logo/devtangan_split_dark.svg" : "logo/devtangan_split_light.svg";
   $("homeLogo").src = dark ? "logo/devtangan_dark.svg" : "logo/devtangan_light.svg";
   const toggle = $("themeToggle");
   toggle.setAttribute("aria-pressed", String(dark));
@@ -132,9 +133,10 @@ function closeModal() {
   if (returnFocus?.isConnected) returnFocus.focus();
 }
 
-function showDetail(title, content) {
+function showDetail(title, content, { footer = true } = {}) {
   $("detailTitle").textContent = title;
   $("detailBody").innerHTML = content;
+  $("detailFooter").classList.toggle("hidden", !footer);
   openModal("detailModal");
 }
 
@@ -168,8 +170,14 @@ function retiredProfile(value) {
   return url ? MOCK.retired_platforms.find((platform) => platform.hosts.some((host) => onHost(url.hostname, host))) || null : null;
 }
 
+// Your accounts are linked, so the scan reads them directly. Untick one in the form to leave it out of a scan.
+const linkedProfileUrl = (platform, handle) => platform.profile.replace("{handle}", handle);
+function linkedPlatforms() {
+  return session ? MOCK.platforms.filter((platform) => session.linked[platform.name]) : [];
+}
 function profileLines() {
-  return $("profiles").value.split(/\n/).map((line) => line.trim()).filter(Boolean);
+  return linkedPlatforms().filter((platform) => !excludedAccounts.has(platform.name))
+    .map((platform) => linkedProfileUrl(platform, session.linked[platform.name].handle));
 }
 
 function pickResume(file) {
@@ -189,14 +197,14 @@ function setResume(file) {
   $("resumeDrop").classList.toggle("hidden", Boolean(file));
 }
 
-// Mirrors STAGES in backend/app/pipeline.py.
+// Mirrors the flow in developertangan-user-flow-new.md: deep-scan the work you chose, then run the gap analysis.
 const ANALYSIS_STAGES = [
-  ["scrape", "Fetching your public profiles…"],
-  ["understand", "Reading the job requirements…"],
+  ["scan", "Deep-scanning the work you chose…"],
+  ["understand", "Reading the target job…"],
   ["index", "Indexing your evidence…"],
-  ["assess", "Matching evidence to each requirement…"],
-  ["projects", "Designing projects for your gaps…"],
-  ["resources", "Picking learning resources…"],
+  ["assess", "Checking evidence against each requirement…"],
+  ["gaps", "Running the gap analysis…"],
+  ["plan", "Matching gap-closing items to your platforms…"],
   ["jobs", "Finding jobs that fit you today…"]
 ];
 const ANALYSIS_TOPICS = [
@@ -214,6 +222,77 @@ const SENIORITY = {
   mid: { label: "Mid-level role", note: "Mid-level roles expect real, non-trivial use beyond tutorials." },
   senior: { label: "Senior / specialized role", note: "Senior roles expect production depth and ownership." }
 };
+const BUILD_PLATFORMS = ["GitHub", "GitLab"];
+const COMPETITION_PLATFORMS = ["Kaggle", "CTFtime"];
+
+// How an acceptance criterion is checked (see data.js). The MVP check-in is static; runtime checks need the
+// one-shot isolated VM, which is Phase 2, so this demo marks them as simulated.
+const CHECK_TYPES = {
+  static: { label: "Static", title: "Read from your repository without running any code" },
+  runtime: { label: "Runtime · VM", title: "Runs in a one-shot isolated VM. Phase 2: simulated in this demo" },
+  result: { label: "Result", title: "Read back from your bound account, never self-reported" }
+};
+const criterionText = (criterion) => (typeof criterion === "string" ? criterion : criterion.text);
+const criterionCheck = (criterion) => (typeof criterion === "string" ? "static" : criterion.check || "static");
+const criterionTag = (criterion) => {
+  const check = criterionCheck(criterion);
+  return `<span class="check-tag ${check}" title="${escapeHTML(CHECK_TYPES[check].title)}">${CHECK_TYPES[check].label}</span>`;
+};
+const criterionHTML = (criterion) => `${criterionTag(criterion)}<span>${escapeHTML(criterionText(criterion))}</span>`;
+function criteriaSummary(criteria) {
+  const count = (check) => criteria.filter((criterion) => criterionCheck(criterion) === check).length;
+  return [["static", "static"], ["runtime", "runtime (Phase 2)"], ["result", "result"]]
+    .map(([check, label]) => (count(check) ? `${count(check)} ${label}` : "")).filter(Boolean).join(" · ");
+}
+
+// Run on every check-in before the criteria: the anti-gaming basics from the flow, in priority order.
+function integrityChecks(journey) {
+  const handle = session?.linked?.[journey.platform]?.handle || "your-handle";
+  if (journey.kind !== "build") return [{ label: "Result read from your bound account", detail: `${journey.platform} @${handle}, not a screenshot or self-report` }];
+  return [
+    { label: "Not a fork", detail: "Forked repositories can't count as your work" },
+    { label: "Commit history", detail: "14 commits over 23 days, not a one-commit upload" },
+    { label: "Author binding", detail: `Commits are attributable to @${handle}` },
+    { label: "Account provenance", detail: `@${handle} is older than 90 days` }
+  ];
+}
+
+// Evidence strength is a function, not a platform lookup: verifiability × completeness × originality.
+const linkedProject = (source, label) => (MOCK.linked_projects[source] || []).find((item) => item.name === String(label).split(/[/ ]/)[0]);
+function evidenceStrength(item) {
+  const claim = !staticCells(item).length && ["resume", "profile", "repo"].includes(item.kind);
+  const project = BUILD_PLATFORMS.includes(item.source) ? linkedProject(item.source, item.label) : null;
+  const fork = Boolean(project?.fork);
+  const complete = !/\b(but|no|not|only|missing|lacks?)\b/i.test(item.note || "");
+  const factors = [
+    claim ? ["warn", "Self-described"] : ["ok", "Verified author"],
+    complete ? ["ok", "Complete"] : ["warn", "Partly shown"]
+  ];
+  if (project) factors.push(fork ? ["bad", "Fork"] : ["ok", "Not a fork"]);
+  const level = claim || fork ? "thin" : complete ? "direct" : "medium";
+  return { level, factors };
+}
+const STRENGTH_LABELS = { direct: "Direct evidence", medium: "Medium evidence", thin: "Thin evidence" };
+
+// Binding is only useful for verification when a platform yields real work, so the flow requires one of these.
+function pastedPracticalPlatforms(checks) {
+  return [...new Map(checks.filter((check) => check.platform?.practical).map((check) => [check.platform.name, check.platform])).values()];
+}
+
+function boundPlatformNames() {
+  return new Set(Object.keys(session?.linked || {}));
+}
+
+function renderPracticalNote(checks) {
+  const note = $("practicalNote");
+  const practical = pastedPracticalPlatforms(checks);
+  const missing = Boolean(session) && !practical.length;
+  note.classList.toggle("hidden", !missing);
+  note.classList.toggle("bad", missing);
+  note.textContent = !linkedPlatforms().length
+    ? "Link GitHub, GitLab, Kaggle, CTFtime or itch.io in your profile so the deep scan has work to verify."
+    : "Include at least one account that shows practical work: GitHub, GitLab, Kaggle, CTFtime or itch.io.";
+}
 
 function pickAssessment(job, platforms) {
   const scores = ANALYSIS_TOPICS.map(([key, pattern]) => [key, job.match(pattern)?.length ?? 0]);
@@ -235,16 +314,6 @@ function seniorityOf(job) {
   return "entry";
 }
 
-const lowerFirst = (text) => text.charAt(0).toLowerCase() + text.slice(1);
-
-function sampleNextSteps(tier, requirement) {
-  if (tier === 3) return ["Show depth: add measurable results (tests, benchmarks or metrics) that show depth."];
-  if (tier === 2) return [`Close the gap: extend your existing work so it fully shows you can ${lowerFirst(requirement)}.`];
-  return [
-    `Build evidence: ship a small public project where you ${lowerFirst(requirement)}.`,
-    "Document it: a README that explains the approach and how to run it."
-  ];
-}
 
 // Same shape as the backend's AssessmentResult (see CLAUDE.md, "Result contract").
 function buildSampleResult({ profiles, job, resume, projects = null }) {
@@ -271,7 +340,7 @@ function buildSampleResult({ profiles, job, resume, projects = null }) {
     const missing = skill.evidence.length - evidence.length;
     const tier = Math.max(1, skill.tier - missing);
     const coverage = !missing ? skill.coverage : evidence.length ? `${evidence.length} of ${skill.evidence.length} sources found in your profiles` : "No matching evidence";
-    return { ...skill, tier, coverage, evidence, next_steps: skill.next_steps || sampleNextSteps(tier, skill.requirement) };
+    return { ...skill, tier, coverage, evidence, next_steps: skill.next_steps || [] };
   });
   return {
     warnings,
@@ -301,6 +370,7 @@ async function runAnalysis(input) {
   $("fillSample").disabled = true;
   $("newSession").disabled = true;
   $("resumeRemove").disabled = true;
+  renderScanSecrets();
   $("results").classList.add("hidden");
   $("loading").classList.remove("hidden");
   for (let stage = 0; stage < ANALYSIS_STAGES.length; stage++) {
@@ -316,6 +386,7 @@ async function runAnalysis(input) {
   $("newSession").disabled = false;
   $("resumeRemove").disabled = false;
   analysisRunning = false;
+  renderScanSecrets();
   if (!$("view-analyze").classList.contains("hidden")) $("results").scrollIntoView({ block: "start", behavior: "smooth" });
 }
 
@@ -326,8 +397,8 @@ const TIERS = {
 };
 const JOB_TIERS = { 3: "Ready to apply", 2: "Nearly ready", 1: "Stretch role" };
 
-function tierMarkup(tier) {
-  return [1, 2, 3].map((level) => `<span class="bar-seg ${level <= tier ? `on tier-${tier}` : ""}"></span>`).join("");
+function tierMarkup(tier, closed = false) {
+  return [1, 2, 3].map((level) => `<span class="bar-seg ${closed || level <= tier ? `on tier-${closed ? "closed" : tier}` : ""}"></span>`).join("");
 }
 
 // "<specific missing piece>: <what to build>" → bold lead-in.
@@ -336,55 +407,852 @@ function nextStepHTML(step) {
   return `<li>${match ? `<strong>${escapeHTML(match[1])}:</strong> ${escapeHTML(match[2])}` : escapeHTML(step)}</li>`;
 }
 
+const firstSentence = (text) => (String(text || "").match(/^[^.!?]+[.!?]?/) || [""])[0].trim();
+
+function staticCells(item) {
+  const own = Array.isArray(item.static) ? item.static : item.static ? [item.static] : [];
+  return [...own, ...(MOCK.static_extra?.[item.label] || [])];
+}
+
 function evidenceHTML(item) {
-  const kind = EVIDENCE_KINDS[item.kind];
+  // A repo source with static-analysis cells was read as code, not just its README.
+  const kind = item.kind === "repo" && staticCells(item).length ? "Code" : EVIDENCE_KINDS[item.kind];
   const tag = kind && kind !== item.source ? `${item.source} · ${kind}` : item.source;
   const url = safeUrl(item.url);
   const label = url ? `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(item.label)} ↗</a>` : `<span>${escapeHTML(item.label)}</span>`;
   const snippet = CODE_KINDS.has(item.kind) ? `<pre class="map-snippet code"><code>${escapeHTML(item.snippet)}</code></pre>` : `<p class="map-snippet">${escapeHTML(item.snippet)}</p>`;
-  return `<li class="map-row"><div class="map-source"><span class="chip">${escapeHTML(tag)}</span>${label}</div>${snippet}<p class="map-note">${escapeHTML(item.note)}</p></li>`;
+  const cells = staticCells(item);
+  const analysis = cells.map((cell, index) => `<details class="evidence-static"><summary><span class="map-label">Static analysis${cells.length > 1 ? ` ${index + 1}` : ""}</span><span class="static-file">${escapeHTML(cell.file)}</span><span class="chevron" aria-hidden="true">⌄</span></summary><pre class="map-snippet code"><code>${escapeHTML(cell.code)}</code></pre><p class="map-reasoning"><strong>Why it counts:</strong> ${escapeHTML(firstSentence(cell.reasoning))}</p></details>`).join("");
+  const strength = evidenceStrength(item);
+  const pills = `<p class="strength-row"><span class="strength ${strength.level}">${STRENGTH_LABELS[strength.level]}</span>${strength.factors.map(([state, text]) => `<span class="factor ${state}">${escapeHTML(text)}</span>`).join("")}</p>`;
+  const note = item.note ? `<p class="map-reasoning"><strong>What it shows:</strong> ${escapeHTML(item.note)}</p>` : "";
+  return `<li class="map-row strength-${strength.level}"><div class="map-source"><span class="chip">${escapeHTML(tag)}</span>${label}</div>${snippet}${note}${pills}${analysis}</li>`;
 }
 
-function renderAssessment(result, warnings = [], sample = false) {
-  assessment = result;
-  const { skills } = result;
-  const total = skills.reduce((sum, skill) => sum + skill.tier, 0);
+// ---- Gap-closing plan: suggestions shaped by what your bound platforms can verify ----
+// GitHub/GitLab → a build-based journey. Kaggle/CTFtime → a competition whose result can be read back.
+// Build-based journeys are never offered without a bound source-code platform (see the flow's platform table).
+function sessionJourneys() {
+  return (session?.journeys || []).filter((journey) => journey.sessionId === activeSessionId);
+}
+
+const journeyForItem = (key) => sessionJourneys().find((journey) => journey.key === key);
+
+// Not every suggestion moves a gap equally far: impact[skill] is the number of tiers a passed journey adds.
+const impactOf = (item, name) => item.impact?.[name] ?? 1;
+const TIER_WORDS = { 1: "Gap", 2: "Partial", 3: "Strong" };
+
+function journeyGains() {
+  const gains = new Map();
+  for (const journey of sessionJourneys().filter((entry) => entry.status === "closed")) {
+    for (const name of journeySkills(journey)) gains.set(name, (gains.get(name) || 0) + impactOf(journey, name));
+  }
+  return gains;
+}
+
+function effectiveTier(skill, gains = journeyGains()) {
+  return Math.min(3, skill.tier + (gains.get(skill.name) || 0));
+}
+
+// "Model deployment: Gap → Strong (+2)" for each gap an item moves.
+function impactHTML(item) {
+  const skills = new Map((assessment?.skills || []).map((skill) => [skill.name, skill]));
+  return `<ul class="impact-list">${item.skills.map((name) => {
+    const from = skills.get(name)?.tier ?? 1;
+    const gain = impactOf(item, name);
+    const to = Math.min(3, from + gain);
+    return `<li><span class="impact-skill">${escapeHTML(name)}</span><span class="impact-move"><span class="tier-word t${from}">${TIER_WORDS[from]}</span> → <span class="tier-word t${to}">${TIER_WORDS[to]}</span></span><span class="impact-gain">+${to - from}</span></li>`;
+  }).join("")}</ul>`;
+}
+
+const itemGain = (item) => item.skills.reduce((sum, name) => sum + impactOf(item, name), 0);
+
+// Long lists show the first `limit` items; the rest open with "Show N more" (see the data-clamp-toggle handler).
+function clampHTML(items, limit, noun) {
+  if (items.length <= limit) return items.join("");
+  const rest = items.length - limit;
+  const label = `Show ${rest} more ${rest === 1 ? noun.replace(/s$/, "") : noun}`;
+  return `${items.slice(0, limit).join("")}<div class="clamp-more" hidden>${items.slice(limit).join("")}</div>`
+    + `<div class="clamp-row"><button type="button" class="btn small ghost" data-clamp-toggle data-more="${label}">${label}</button></div>`;
+}
+
+function buildPlan(result) {
+  const gaps = result.skills.filter((skill) => skill.tier < 3);
+  const gapByName = new Map(gaps.map((skill) => [skill.name, skill]));
+  const bound = boundPlatformNames();
+  const buildPlatform = BUILD_PLATFORMS.find((name) => bound.has(name));
+  const hasCompetition = COMPETITION_PLATFORMS.some((name) => bound.has(name));
+  const items = [];
+  for (const project of result.projects || []) {
+    const skills = (project.tags || []).filter((tag) => gapByName.has(tag));
+    if (!skills.length || !buildPlatform) continue;
+    items.push({
+      key: `build:${project.title}`,
+      kind: "build",
+      kindLabel: "Build-based journey",
+      platform: buildPlatform,
+      title: project.title,
+      description: project.description,
+      duration: project.duration,
+      tags: project.tags || [],
+      skills,
+      criteria: project.criteria || [],
+      impact: project.impact || {},
+      proof: project.proof || "",
+      diff: project.diff || ""
+    });
+  }
+  for (const competition of result.competitions || []) {
+    if (!bound.has(competition.platform)) continue;
+    const skills = (competition.tags || []).filter((tag) => gapByName.has(tag));
+    if (!skills.length) continue;
+    items.push({
+      key: `competition:${competition.title}`,
+      kind: "competition",
+      kindLabel: "Competition",
+      platform: competition.platform,
+      title: competition.title,
+      description: competition.description,
+      duration: competition.duration,
+      difficulty: competition.difficulty || "",
+      score: competition.score || null,
+      tags: competition.tags || [],
+      skills,
+      criteria: competition.criteria || [],
+      impact: competition.impact || {},
+      proof: "",
+      diff: ""
+    });
+  }
+  items.sort((a, b) => itemGain(b) - itemGain(a) || a.title.localeCompare(b.title));
+  const gapNames = new Set(gaps.map((skill) => skill.name));
+  return {
+    items,
+    gaps,
+    hasBuild: Boolean(buildPlatform),
+    hasCompetition,
+    buildData: (result.projects || []).some((project) => (project.tags || []).some((tag) => gapNames.has(tag))),
+    competitionData: (result.competitions || []).some((competition) => (competition.tags || []).some((tag) => gapNames.has(tag)))
+  };
+}
+
+function planCard(item) {
+  const journey = journeyForItem(item.key);
+  const platform = platformNamed(item.platform);
+  const state = journey ? journeyBadge(journey) : "";
+  return `<article class="item plan-card${journey ? ` ${journey.status === "closed" ? "closed" : journey.status === "failed" ? "failed" : "in-progress"}` : ""}">
+    <div class="plan-head"><span class="plan-platform">${platform ? platformLogo(platform) : ""}${escapeHTML(item.platform)}</span></div>
+    <h3 class="item-title">${escapeHTML(item.title)}</h3>
+    <p class="muted small">${escapeHTML(item.description)}</p>
+    ${impactHTML(item)}
+    <p class="muted small">${escapeHTML(item.duration)} · ${item.criteria.length} acceptance criteria</p>
+    <div class="plan-foot">${state}<button type="button" class="btn small${journey ? "" : " primary"}" data-plan="${escapeHTML(item.key)}">${journey ? "View journey" : "Details"}</button></div>
+  </article>`;
+}
+
+function planSection(title, note, items, open = true, kind = "build") {
+  return `<details class="plan-group layer-panel layer-${kind}"${open ? " open" : ""}><summary><span class="section-label">${escapeHTML(title)}</span><span class="muted small">${items.length}</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+    ${note ? `<p class="muted small plan-note">${note}</p>` : ""}<div class="grid">${clampHTML(items.map(planCard), 4, "suggestions")}</div></details>`;
+}
+
+function renderPlan() {
+  if (!assessment) return;
+  const plan = buildPlan(assessment);
+  currentPlan = plan.items;
+  if (!plan.gaps.length) {
+    $("sub-projects").innerHTML = '<p class="muted small">No gaps to close against this job. Keep your evidence and documentation current.</p>';
+    return;
+  }
+  const buildItems = plan.items.filter((item) => item.kind === "build");
+  const competitionItems = plan.items.filter((item) => item.kind === "competition");
+  const covered = new Set(plan.items.flatMap((item) => item.skills));
+  const uncovered = plan.gaps.filter((skill) => !covered.has(skill.name));
+  let html = "";
+  if (buildItems.length) {
+    html += planSection("Build-based journeys", "", buildItems);
+  } else if (plan.buildData && !plan.hasBuild) {
+    html += '<p class="muted small plan-note">Build-based journeys need a linked GitHub or GitLab account. <a href="#profile">Link one</a>.</p>';
+  }
+  if (competitionItems.length) {
+    html += planSection("Competitions", "Only competitions that keep submissions open, so your result can be read back.", competitionItems, !buildItems.length, "competition");
+  } else if (plan.competitionData && !plan.hasCompetition) {
+    html += '<p class="muted small plan-note">Competitions appear when you link Kaggle or CTFtime. <a href="#profile">Link one</a>.</p>';
+  }
+  if (uncovered.length) {
+    const reason = !plan.hasBuild ? "Needs a linked GitHub or GitLab account." : "No suggestion covers this yet.";
+    html += `<section class="layer-panel layer-gaps"><p class="section-label layer-head">Gaps still needing a route</p><ul class="plan-gaps">${uncovered.map((skill) => `<li><strong>${escapeHTML(skill.name)}</strong><span class="muted small">${escapeHTML(reason)}</span></li>`).join("")}</ul></section>`;
+  }
+  $("sub-projects").innerHTML = html;
+}
+
+function journeySkills(journey) {
+  return journey.skills || [journey.skill];
+}
+
+function journeysForSkill(name) {
+  return sessionJourneys().filter((journey) => journeySkills(journey).includes(name));
+}
+
+function journeyForSkill(name) {
+  const list = journeysForSkill(name);
+  return list.find((journey) => journey.status === "closed") || list.find((journey) => journey.status === "failed") || list[0];
+}
+
+function journeyBadge(journey) {
+  if (journey.checking) return '<span class="badge partial">Checking…</span>';
+  if (journey.status === "closed") return '<span class="badge met">Passed</span>';
+  const { done, total } = journeyProgress(journey);
+  return `<span class="badge partial">In progress · ${done}/${total}</span>`;
+}
+
+function journeyProgress(journey) {
+  const total = (journey.criteria || []).length || 1;
+  const done = (journey.checked || []).length;
+  return { total, done, pct: Math.round((done / total) * 100), label: `${done} of ${total} criteria met` };
+}
+
+function journeyCardHTML(journey) {
+  const progress = journeyProgress(journey);
+  const platform = platformNamed(journey.platform);
+  const checks = (journey.history || []).length;
+  return `<article class="journey ${journey.status}">
+    <div class="journey-head">${journeyBadge(journey)}<strong>${escapeHTML(journey.title)}</strong></div>
+    <p class="muted small">${platform ? platformLogo(platform) : ""}${escapeHTML(journeySkills(journey).join(", "))} · ${checks ? `${checks} check-in${checks === 1 ? "" : "s"}` : `started ${timeAgo(journey.started)}`}</p>
+    <div class="journey-bar ${journey.status}" role="progressbar" aria-valuemin="0" aria-valuemax="${progress.total}" aria-valuenow="${progress.done}" aria-label="Acceptance criteria met"><span style="width:${progress.pct}%"></span></div>
+    <div class="journey-actions">
+      <button type="button" class="btn small" data-journey="${escapeHTML(journey.id)}">Open</button>
+      ${journey.status === "closed" || journey.checking ? "" : `<button type="button" class="btn small primary" data-checkin="${escapeHTML(journey.id)}">Check in</button>`}
+    </div>
+  </article>`;
+}
+
+function renderJourneys() {
+  $("journeyCard").classList.toggle("hidden", !assessment || !sessionJourneys().length);
+  if (!assessment) return;
+  const list = sessionJourneys().sort((a, b) => (a.status === "closed") - (b.status === "closed") || String(b.started).localeCompare(String(a.started)));
+  $("journeyList").innerHTML = list.length
+    ? list.map(journeyCardHTML).join("")
+    : '<p class="muted small">No journeys yet. Open a suggestion in the plan above to start one.</p>';
+}
+
+function submissionUrlFor(journey) {
+  const handle = session?.linked?.GitHub?.handle || session?.linked?.GitLab?.handle || "your-handle";
+  const host = journey.platform === "GitLab" ? "gitlab.com" : "github.com";
+  return `https://${host}/${handle}/${slug(journey.title)}-submission`;
+}
+
+// ---- Secrets: access tokens and API keys for the deep scan and check-ins ----
+// Values live only in this tab's memory: never in localStorage or a saved session, never in a prompt, a log or a
+// downloaded script, and never rendered back to the page. They're gone on reload, log out or when a journey is
+// cancelled. The scan and each check-in receive them as environment variables inside their throwaway sandbox.
+const SECRET_NAME_RE = /^[A-Z_][A-Z0-9_]{0,63}$/;
+const MAX_SECRETS = 20;
+const MAX_SECRET_LENGTH = 4096;
+const secretVault = new Map(); // scope ("scan" or "journey:<id>") → Map(name → value)
+const secretsFor = (scope) => secretVault.get(scope) || new Map();
+const secretNames = (scope) => [...secretsFor(scope).keys()];
+// Tokens that let the deep scan read private work on a linked platform.
+const PLATFORM_TOKENS = { GitHub: "GITHUB_TOKEN", GitLab: "GITLAB_TOKEN", Kaggle: "KAGGLE_API_TOKEN" };
+const SECRET_SAFETY = "Kept in this tab's memory only: never saved to your account or this browser, never shown to the AI model or written to a log, and gone when you reload or log out. Only the sandbox receives it, as an environment variable, and the sandbox is destroyed after the run. Use a read-only token with the least access you can.";
+
+function secretSuggestions(scope) {
+  if (scope === "scan") return linkedPlatforms().map((platform) => PLATFORM_TOKENS[platform.name]).filter(Boolean);
+  const journey = sessionJourneys().find((entry) => `journey:${entry.id}` === scope);
+  if (!journey) return [];
+  if (journey.platform === "Kaggle") return ["KAGGLE_API_TOKEN"];
+  // env-var names the acceptance criteria mention, e.g. "reads OPENAI_API_KEY from the environment"
+  const named = (journey.criteria || []).flatMap((criterion) => criterionText(criterion).match(/\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/g) || []);
+  return [...new Set(named)];
+}
+
+function secretsEditorHTML(scope, { disabled = false } = {}) {
+  const names = secretNames(scope);
+  const suggestions = secretSuggestions(scope).filter((name) => !names.includes(name));
+  const off = disabled ? " disabled" : "";
+  return `<div class="secrets" data-secret-scope="${escapeHTML(scope)}">
+    ${names.length ? `<ul class="secret-list">${names.map((name) => `<li><code>${escapeHTML(name)}</code><span class="secret-mask" aria-label="value hidden">••••••••</span><button type="button" class="btn small ghost" data-secret-remove="${escapeHTML(name)}"${off}>Remove</button></li>`).join("")}</ul>` : ""}
+    <div class="secret-add">
+      <input class="secret-name" type="text" placeholder="NAME, e.g. OPENAI_API_KEY" aria-label="Secret name" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="64"${off} />
+      <input class="secret-value" type="password" placeholder="Value" aria-label="Secret value" autocomplete="new-password" spellcheck="false" maxlength="${MAX_SECRET_LENGTH}"${off} />
+      <button type="button" class="btn small" data-secret-add${off}>Add</button>
+    </div>
+    ${suggestions.length && !disabled ? `<div class="secret-suggest"><span class="muted small">Suggested:</span>${suggestions.map((name) => `<button type="button" class="chip" data-secret-suggest="${escapeHTML(name)}">+ ${escapeHTML(name)}</button>`).join("")}</div>` : ""}
+    <p class="secret-error small hidden" role="alert"></p>
+  </div>`;
+}
+
+function rerenderSecrets(box) {
+  const scope = box.dataset.secretScope;
+  if (scope === "scan") return renderScanSecrets();
+  box.outerHTML = secretsEditorHTML(scope);
+  const count = $("detailBody").querySelector("[data-secret-count]");
+  if (count) count.textContent = secretCountLabel(scope);
+}
+
+const secretCountLabel = (scope) => {
+  const count = secretsFor(scope).size;
+  return count ? `${count} set` : "none";
+};
+
+function addSecret(box) {
+  const nameInput = box.querySelector(".secret-name");
+  const valueInput = box.querySelector(".secret-value");
+  const error = (message) => {
+    const node = box.querySelector(".secret-error");
+    node.textContent = message;
+    node.classList.toggle("hidden", !message);
+  };
+  let name = nameInput.value.trim().toUpperCase().replace(/[\s-]+/g, "_");
+  let value = valueInput.value;
+  // a pasted "NAME=value" line fills both fields
+  if (!name && /^[A-Za-z_][A-Za-z0-9_]*=/.test(value)) [name, value] = [value.slice(0, value.indexOf("=")).toUpperCase(), value.slice(value.indexOf("=") + 1)];
+  value = value.trim();
+  const scope = box.dataset.secretScope;
+  const vault = secretsFor(scope);
+  if (!SECRET_NAME_RE.test(name)) return error("Use a name like OPENAI_API_KEY: capital letters, digits and underscores, not starting with a digit.");
+  if (!value) return error(`Paste the value for ${name}.`);
+  if (value.length > MAX_SECRET_LENGTH) return error(`That value is too long (over ${MAX_SECRET_LENGTH} characters).`);
+  if (!vault.has(name) && vault.size >= MAX_SECRETS) return error(`At most ${MAX_SECRETS} secrets.`);
+  vault.set(name, value);
+  secretVault.set(scope, vault);
+  nameInput.value = "";
+  valueInput.value = "";
+  rerenderSecrets(box);
+  toast(`${name} added. It stays in this tab only.`);
+}
+
+function removeSecret(box, name) {
+  const scope = box.dataset.secretScope;
+  secretsFor(scope).delete(name);
+  if (!secretsFor(scope).size) secretVault.delete(scope);
+  rerenderSecrets(box);
+}
+
+function renderScanSecrets() {
+  $("scanSecrets").innerHTML = secretsEditorHTML("scan", { disabled: analysisRunning });
+  const count = secretsFor("scan").size;
+  $("scanSecretsCount").textContent = count ? `${count} set` : "";
+}
+
+function journeySecretsHTML(journey, running) {
+  if (journey.kind !== "build" && journey.platform !== "Kaggle") return "";
+  const scope = `journey:${journey.id}`;
+  const why = journey.kind === "build"
+    ? "If your project needs keys to build or run (an API key, a database URL), add them so the check-in can run it."
+    : "Add your Kaggle API token if your submissions are private, so the check-in can read your stored score.";
+  return `<details class="checkin-group"${secretsFor(scope).size ? "" : " open"}><summary><span class="section-label">Secrets for check-ins</span><span class="muted small" data-secret-count>${secretCountLabel(scope)}</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+    <p class="muted small secret-why">${why} ${SECRET_SAFETY}</p>
+    ${secretsEditorHTML(scope, { disabled: running || journey.status === "closed" })}</details>`;
+}
+
+function journeyDetailHTML(journey) {
+  const criteria = journey.criteria || [];
+  const checked = new Set(journey.checked || []);
+  const unmet = new Set(journey.failed || []);
+  const fresh = new Set(journey.lastCheck?.newly || []);
+  const progress = journeyProgress(journey);
+  const running = Boolean(journey.checking);
+  const last = journey.lastCheck;
+  const reasons = last?.reasons || [];
+  const platform = platformNamed(journey.platform);
+  const hasRuntime = criteria.some((criterion) => criterionCheck(criterion) === "runtime");
+  const history = journey.history || [];
+  const result = last && !running
+    ? last.passed
+      ? `<p class="checkin-result passed">All ${criteria.length} criteria met. ${escapeHTML(journeySkills(journey).join(", "))} moved up.${hasRuntime ? " Runtime checks were simulated: they need the Phase 2 VM." : ""}</p>`
+      : `<p class="checkin-result in-progress">Check-in ${history.length}: ${progress.done} of ${criteria.length} met${history.length > 1 ? ` (+${fresh.size} since the last check-in)` : ""}. Push more work, then check in again.</p>`
+    : "";
+  const actions = journey.status === "closed"
+    ? ""
+    : running
+      ? '<div class="journey-primary"><button type="button" class="btn primary" disabled>Checking…</button></div>'
+      : `<div class="journey-primary"><button type="button" class="btn primary" data-checkin="${escapeHTML(journey.id)}">${history.length ? "Check in again" : "Run first check-in"}</button><span class="muted small">Each check-in re-reads your work. Met criteria stay met while they keep passing.</span></div>`;
+  const repoUrl = journey.submissionUrl || (journey.kind === "build" ? submissionUrlFor(journey) : "");
+  const repo = journey.kind === "build"
+    ? `<div class="submission-repo"><div><label class="map-label" for="journeyRepo">Repository to check</label>
+        <input id="journeyRepo" type="url" value="${escapeHTML(repoUrl)}" data-journey-repo="${escapeHTML(journey.id)}" spellcheck="false" ${running || journey.status === "closed" ? "disabled" : ""} />
+        <p class="muted small">A repo you own on ${escapeHTML(journey.platform)}, not a fork. Check-in only reads it.</p></div></div>`
+    : "";
+  const integrityState = running || history.length ? "done" : "";
+  const integrity = `<details class="checkin-group"${history.length ? "" : " open"}><summary><span class="section-label">Integrity checks</span><span class="muted small">every check-in</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+    <ul class="checkin-list integrity">${integrityChecks(journey).map((check) => `<li class="${integrityState}"><span><strong>${escapeHTML(check.label)}</strong> <span class="muted small">${escapeHTML(check.detail)}</span></span></li>`).join("")}</ul></details>`;
+  const criteriaList = `<details class="checkin-group" open><summary><span class="section-label">Acceptance criteria</span><span class="muted small">${escapeHTML(criteriaSummary(criteria))}</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+    <ul class="checkin-list scroll">${criteria.map((criterion, index) => {
+      const simulated = criterionCheck(criterion) === "runtime" && checked.has(index);
+      const state = checked.has(index) ? `done${simulated ? " simulated" : ""}${fresh.has(index) ? " new" : ""}` : unmet.has(index) ? "todo" : "";
+      const note = unmet.has(index) && reasons[index] ? `<span class="checkin-reason">Not met yet: ${escapeHTML(reasons[index])}</span>` : simulated ? '<span class="checkin-sim">Simulated: needs the Phase 2 VM</span>' : "";
+      return `<li data-criterion="${index}" class="${state}">${criterionHTML(criterion)}${fresh.has(index) && !running ? '<span class="new-tag">New</span>' : ""}${note}</li>`;
+    }).join("")}</ul></details>`;
+  const historyHTML = history.length
+    ? `<details class="checkin-group"><summary><span class="section-label">Check-in history</span><span class="muted small">${history.length}</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+      <ol class="checkin-history">${[...history].reverse().map((entry, index) => `<li><strong>Check-in ${history.length - index}</strong><span class="muted small">${dateTime(entry.at)}</span><span>${entry.passed}/${entry.total} met${entry.newly ? ` <span class="impact-gain">+${entry.newly}</span>` : ""}</span></li>`).join("")}</ol></details>`
+    : "";
+  const log = running ? journey.liveLog || [] : last?.log || [];
+  const logHTML = log.length
+    ? `<details class="checkin-log"${running ? " open" : ""}><summary>Checker log</summary><pre class="checkin-pre"><code id="checkinLog">${escapeHTML(log.join("\n"))}</code></pre></details>`
+    : "";
+  const diffHTML = journey.kind === "build"
+    ? `<details class="checkin-diff"><summary>Diff read at check-in</summary><pre class="checkin-pre diff"><code>${escapeHTML(journey.diff || "No diff captured yet.")}</code></pre></details>`
+    : "";
+  const provision = journey.kind === "build"
+    ? `<details class="checkin-diff"><summary>Test environment script</summary><div class="provision-box"><div><p class="muted small">Reproduces the check-in environment. Inspect it first, and run it only in a disposable VM or container.</p></div><button type="button" class="btn small" data-provision="${escapeHTML(journey.id)}">Download script</button></div></details>`
+    : "";
+  const footer = running ? "" : `<div class="journey-danger"><span></span><button type="button" class="btn small ghost journey-cancel" data-cancel-journey="${escapeHTML(journey.id)}">Cancel journey</button></div>`;
+  return `<p class="eyebrow">${escapeHTML(journey.kind === "build" ? "Build-based journey" : "Competition")} · ${platform ? platformLogo(platform) : ""}${escapeHTML(journey.platform)}</p>
+    <p class="small muted">Started ${dateTime(journey.started)}</p>
+    ${impactHTML({ skills: journeySkills(journey), impact: journey.impact })}
+    <div class="journey-bar ${journey.status}" role="progressbar" aria-valuemin="0" aria-valuemax="${progress.total}" aria-valuenow="${progress.done}" aria-label="Acceptance criteria met"><span style="width:${progress.pct}%"></span></div>
+    ${result}
+    ${actions}
+    ${repo}
+    ${journeySecretsHTML(journey, running)}
+    ${criteriaList}
+    ${integrity}
+    ${historyHTML}
+    ${logHTML}
+    ${diffHTML}
+    ${provision}
+    ${footer}`;
+}
+
+function requirementJourneyHTML(journey) {
+  const progress = journeyProgress(journey);
+  return `<div class="req-journey ${journey.status}">
+    <div class="req-journey-head">${journeyBadge(journey)}<strong>${escapeHTML(journey.title)}</strong></div>
+    <div class="journey-bar ${journey.status}" role="progressbar" aria-valuemin="0" aria-valuemax="${progress.total}" aria-valuenow="${progress.done}" aria-label="Journey acceptance checks passed"><span style="width:${progress.pct}%"></span></div>
+    <button type="button" class="btn small ghost" data-journey="${escapeHTML(journey.id)}">Open journey</button>
+  </div>`;
+}
+
+function planDetailHTML(item) {
+  const journey = journeyForItem(item.key);
+  const platform = platformNamed(item.platform);
+  const verification = item.kind === "build"
+    ? "Each check-in reads the repository you choose, flags forks, checks author and commit history, then runs the static checks. Runtime checks need a one-shot isolated VM (Phase 2), so this demo simulates them."
+    : "Each check-in reads the stored score or result from your linked account, never a self-report. Kaggle late submissions keep a score but no rank, so the score is compared with the final leaderboard.";
+  return `<p class="eyebrow">${escapeHTML(item.kindLabel)} · ${platform ? platformLogo(platform) : ""}${escapeHTML(item.platform)}</p>
+    <p>${escapeHTML(item.description)}</p>
+    <p class="section-label">What passing it does to your gaps</p>
+    ${impactHTML(item)}
+    ${item.proof ? `<div class="proof"><span class="map-label">What an employer can check</span><p>${escapeHTML(item.proof)}</p></div>` : ""}
+    <p class="section-label">Acceptance criteria, fixed now <span class="muted small">· ${escapeHTML(criteriaSummary(item.criteria))}</span></p>
+    <ul class="checkin-list scroll">${item.criteria.map((criterion) => `<li>${criterionHTML(criterion)}</li>`).join("")}</ul>
+    <p class="muted small">${escapeHTML(verification)}</p>
+    <p class="muted small">Estimated effort: ${escapeHTML(item.duration)}${item.difficulty ? ` · ${escapeHTML(item.difficulty)}` : ""}.</p>
+    ${journey
+      ? `<div class="form-actions"><button type="button" class="btn primary" data-journey="${escapeHTML(journey.id)}">Open journey</button></div>`
+      : `<div class="form-actions"><button type="button" class="btn ghost" data-close>Not now</button><button type="button" class="btn primary" data-start-journey="${escapeHTML(item.key)}">Start journey</button></div>`}`;
+}
+
+function showPlanDetail(key) {
+  const item = currentPlan.find((entry) => entry.key === key);
+  if (item) showDetail(item.title, planDetailHTML(item), { footer: false });
+}
+
+function openJourney(id) {
+  const journey = sessionJourneys().find((entry) => entry.id === id);
+  if (journey) showDetail(journey.title, journeyDetailHTML(journey));
+}
+
+function startJourney(key) {
+  if (!session) return toast("Log in to start a journey.");
+  if (!activeSessionId) return toast("Run the analysis first; journeys are saved with the session.");
+  const item = currentPlan.find((entry) => entry.key === key);
+  if (!item || journeyForItem(key)) return;
+  const skills = item.skills.map((name) => assessment.skills.find((skill) => skill.name === name)).filter(Boolean);
+  const skill = skills.sort((a, b) => a.tier - b.tier)[0] || { name: item.skills[0] };
+  session.journeys = session.journeys || [];
+  const journey = {
+    id: `j${Date.now()}`,
+    sessionId: activeSessionId,
+    key,
+    kind: item.kind,
+    platform: item.platform,
+    title: item.title,
+    skill: skill.name,
+    skills: [...item.skills],
+    criteria: item.criteria.length ? [...item.criteria] : [{ text: "The work is bound to your account", check: "static" }],
+    impact: { ...item.impact },
+    score: item.score || null,
+    history: [],
+    diff: item.diff || "",
+    submissionUrl: item.kind === "build" ? submissionUrlFor(item) : "",
+    checked: [],
+    failed: [],
+    status: "active",
+    started: new Date().toISOString()
+  };
+  session.journeys.push(journey);
+  refreshPlanAndJourneys();
+  toast(`Journey started. It closes ${item.skills.join(" and ")}.`);
+  showDetail(journey.title, journeyDetailHTML(journey));
+}
+
+function slug(text) {
+  return String(text || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
+
+function checkinPreamble(journey, resultMet = true) {
+  const fail = !resultMet;
+  const handle = session?.linked?.[journey.platform]?.handle || "your-handle";
+  if (journey.kind === "build") {
+    const repoPath = (journey.submissionUrl || submissionUrlFor(journey)).replace(/^https?:\/\/[^/]+\//, "");
+    const runtime = (journey.criteria || []).some((criterion) => criterionCheck(criterion) === "runtime");
+    return [
+      `$ developer-tangan check-in --repo ${repoPath}`,
+      `→ cloned ${repoPath} from ${journey.platform} (read-only)`,
+      `→ fork check: not a fork`,
+      `→ commit history: 14 commits over 23 days`,
+      `→ author binding: commits attributable to @${handle}`,
+      `→ account provenance: @${handle} is older than 90 days`,
+      `→ static analysis: reading files, routes, tests and CI config (no code is run)`,
+      ...(runtime ? [`→ runtime checks: the isolated VM is Phase 2; these results are simulated`] : [])
+    ];
+  }
+  if (journey.platform === "Kaggle") {
+    const target = journey.score?.target ?? 0.43;
+    const top = journey.score?.top ?? 40;
+    const score = (target * (fail ? 0.74 : 1.026)).toFixed(4);
+    const place = fail ? top + 22 : top - 3;
+    return [
+      `$ developer-tangan check-in --platform Kaggle`,
+      `$ kaggle competitions submissions --user ${handle}`,
+      `→ reading the stored result from your bound account`,
+      `→ late submission 4821331 · status: complete (late entries get no leaderboard rank)`,
+      `→ public score ${score} · target ${target.toFixed(3)} · about the top ${place}% of the final leaderboard`
+    ];
+  }
+  return [
+    `$ developer-tangan check-in --platform CTFtime`,
+    `$ ctftime results --team ${handle}`,
+    `→ reading the event results from your bound account`,
+    `→ event 2814 · team result found · solves ${fail ? "0/5" : "3/5"} · event weight 42.7`
+  ];
+}
+
+function checkinFailureReason(criterion) {
+  const text = criterionText(criterion).toLowerCase();
+  const check = criterionCheck(criterion);
+  if (check === "result") {
+    if (/score/.test(text)) return "stored score is below the target";
+    if (/challenge/.test(text)) return "no solved challenge found for your team";
+    if (/team appears/.test(text)) return "team result not found in the event results";
+    return "the result could not be read from your bound account";
+  }
+  if (check === "runtime") {
+    if (/image builds|compose up/.test(text)) return "VM: image build failed";
+    if (/\/health|\/predict/.test(text)) return "VM: request returned HTTP 404";
+    if (/horizontal scroll/.test(text)) return "VM: layout overflows at 360 px";
+    if (/axe-core/.test(text)) return "VM: 2 critical accessibility issues found";
+    if (/test|suite|ci run/.test(text)) return "VM: test command exited with code 1";
+    return "VM: the check did not pass";
+  }
+  if (/dockerfile|compose file/.test(text)) return "file not found in the repository";
+  if (/routes?\b/.test(text)) return "route not declared in the app";
+  if (/ci workflow/.test(text)) return "no CI workflow file found";
+  if (/write-up/.test(text)) return "required section not found in the write-up";
+  if (/readme|section|docs\//.test(text)) return "required section not found";
+  if (/test/.test(text)) return "no matching test found";
+  return "not found by static analysis";
+}
+
+// Check-ins are incremental: met criteria stay met while they keep passing, and each check-in reports what's new.
+// Demo: every check-in finds roughly another third of the criteria met, in order, as if you had pushed more work.
+function runCheckIn(id) {
+  const journey = sessionJourneys().find((entry) => entry.id === id);
+  if (!journey || journey.status === "closed" || journey.checking) return;
+  const criteria = journey.criteria || [];
+  journey.history = journey.history || [];
+  const before = new Set(journey.checked || []);
+  const round = journey.history.length + 1;
+  const target = Math.min(criteria.length, Math.max(before.size + 1, Math.ceil((criteria.length * round) / 3)));
+  const newly = new Set(criteria.map((_, index) => index).filter((index) => !before.has(index)).slice(0, target - before.size));
+  const met = (index) => before.has(index) || newly.has(index);
+  const resultIndex = criteria.findIndex((criterion) => criterionCheck(criterion) === "result" && /score|solved/i.test(criterionText(criterion)));
+  journey.checking = true;
+  const injected = secretNames(`journey:${journey.id}`);
+  journey.liveLog = [
+    ...checkinPreamble(journey, resultIndex < 0 || met(resultIndex)),
+    ...(injected.length ? [`→ secrets: ${injected.join(", ")} injected into the sandbox as environment variables (values never logged)`] : []),
+    `→ check-in ${round}: ${before.size} of ${criteria.length} criteria met so far`
+  ];
+  if (activeModal !== $("detailModal")) showDetail(journey.title, journeyDetailHTML(journey));
+  else $("detailBody").innerHTML = journeyDetailHTML(journey);
+  const logEl = $("detailBody").querySelector("#checkinLog");
+  const rows = [...$("detailBody").querySelectorAll("[data-criterion]")];
+  $("detailBody").querySelectorAll(".checkin-list.integrity li").forEach((row) => row.classList.add("done"));
+  const reasons = criteria.map(() => null);
+  const step = 380;
+  criteria.forEach((criterion, index) => {
+    setTimeout(() => {
+      const ok = met(index);
+      const simulated = ok && criterionCheck(criterion) === "runtime";
+      const reason = ok ? "" : checkinFailureReason(criterion);
+      if (reason) reasons[index] = reason;
+      const row = rows[index];
+      if (row) {
+        row.className = ok ? `done${simulated ? " simulated" : ""}${newly.has(index) ? " new" : ""}` : "todo";
+        row.querySelectorAll(".checkin-reason, .checkin-sim, .new-tag").forEach((node) => node.remove());
+        if (newly.has(index)) row.insertAdjacentHTML("beforeend", '<span class="new-tag">New</span>');
+        if (reason) row.insertAdjacentHTML("beforeend", `<span class="checkin-reason">Not met yet: ${escapeHTML(reason)}</span>`);
+        else if (simulated) row.insertAdjacentHTML("beforeend", '<span class="checkin-sim">Simulated: needs the Phase 2 VM</span>');
+      }
+      const mark = !ok ? "· NOT YET" : newly.has(index) ? (simulated ? "◇ SIM NEW" : "✓ NEW    ") : simulated ? "◇ SIM    " : "✓ STILL  ";
+      journey.liveLog.push(`${mark} [${criterionCheck(criterion)}] ${criterionText(criterion)}${reason ? ` — ${reason}` : ""}`);
+      if (logEl) logEl.textContent = journey.liveLog.join("\n");
+    }, step * (index + 1));
+  });
+  setTimeout(() => {
+    const checked = criteria.map((_, index) => index).filter(met);
+    const passed = checked.length === criteria.length;
+    journey.checked = checked;
+    journey.failed = criteria.map((_, index) => index).filter((index) => !met(index));
+    journey.status = passed ? "closed" : "active";
+    journey.closedAt = passed ? new Date().toISOString() : null;
+    journey.history.push({ at: new Date().toISOString(), passed: checked.length, total: criteria.length, newly: newly.size });
+    journey.lastCheck = { passed, at: new Date().toISOString(), newly: [...newly], reasons, log: [...journey.liveLog, passed ? "→ all criteria met: journey passed" : `→ ${checked.length}/${criteria.length} met (+${newly.size}); check in again after your next push`, ...(injected.length ? ["→ sandbox destroyed; the injected secrets went with it"] : [])] };
+    journey.checking = false;
+    delete journey.liveLog;
+    refreshPlanAndJourneys();
+    if (activeModal === $("detailModal")) $("detailBody").innerHTML = journeyDetailHTML(journey);
+    toast(passed ? `Journey passed: ${journeySkills(journey).join(", ")} moved up.` : `Check-in ${round}: ${checked.length}/${criteria.length} criteria met (+${newly.size}).`);
+  }, step * (criteria.length + 1) + 250);
+}
+
+function cancelJourney(id) {
+  const journey = sessionJourneys().find((entry) => entry.id === id);
+  if (!journey || journey.checking) return;
+  const reopen = journey.status === "closed" ? " The closed gap will reopen." : "";
+  if (!window.confirm(`Cancel "${journey.title}"? Its progress will be lost.${reopen}`)) return;
+  session.journeys = (session.journeys || []).filter((entry) => entry !== journey);
+  secretVault.delete(`journey:${journey.id}`);
+  if (activeModal === $("detailModal")) closeModal();
+  refreshPlanAndJourneys();
+  toast("Journey cancelled.");
+}
+
+function provisioningScript(journey) {
+  const repoUrl = journey.submissionUrl || submissionUrlFor(journey);
+  const criteria = (journey.criteria || []).map((criterion, index) => `#   ${index + 1}. [${criterionCheck(criterion)}] ${criterionText(criterion)}`).join("\n");
+  // only the names: a downloaded file must never contain a secret's value
+  const secrets = secretNames(`journey:${journey.id}`);
+  const secretsDoc = secrets.length
+    ? `#\n# Secrets\n# -------\n# The check-in injects these as environment variables. Their values are not in\n# this file: export them in your shell before running it.\n${secrets.map((name) => `#   ${name}`).join("\n")}\n`
+    : "";
+  const secretsCheck = secrets.length
+    ? `\n# Secrets come from your environment, never from this file.\n${secrets.map((name) => `: "\${${name}:?export ${name} before running this script}"`).join("\n")}\n`
+    : "";
+  const dockerEnv = secrets.map((name) => `-e ${name} `).join("");
+  return `#!/usr/bin/env bash
+# =============================================================================
+# DeveloperTangan — check-in provisioning script
+# =============================================================================
+# Journey:         ${journey.title}
+# Gap(s):          ${journeySkills(journey).join(", ")}
+# Platform:        ${journey.platform}
+# Submission repo: ${repoUrl}
+# Generated:       ${new Date().toISOString()}
+# Run with:        bash <this-file>
+#
+# This script is for inspecting the environment locally. The real check-in
+# uses a one-shot VM with no network egress after provisioning.
+#
+# What this script does
+# ---------------------
+# 1. Creates a throwaway working directory (your repository is never modified).
+# 2. Clones the submission repository bound to your account.
+# 3. Detects Node.js or Python and installs the project's dependencies.
+# 4. Builds and starts the service when a Dockerfile is present.
+# 5. Waits for the documented health endpoint so you can run checks by hand.
+#
+# What it does NOT do
+# -------------------
+# - It does not run the acceptance checks; those run in the isolated check-in.
+# - It does not push, commit or modify your submission repository.
+# - It does not bypass the check-in: the same criteria are still verified.
+#
+# Safety
+# ------
+# Run this in a disposable VM or container, never on your laptop. The real
+# check-in runs with no network egress after provisioning, hard CPU/memory/time
+# caps and a one-shot teardown. Never run untrusted code without those limits.
+#
+# Requires: git, bash, and either Node.js or Python. Docker and curl are used
+# when the project provides a Dockerfile and a /health endpoint.
+#
+# Acceptance criteria this environment must support
+# -------------------------------------------------
+${criteria}
+${secretsDoc}# =============================================================================
+set -euo pipefail
+${secretsCheck}
+# The repository you chose for this journey. The checker only reads it.
+REPO_URL="${repoUrl}"
+
+# Everything happens outside the repository so your checkout stays clean.
+# The workdir is kept on purpose so you can inspect the installed environment.
+WORKDIR="$(mktemp -d -t devtangan-checkin-XXXXXX)"
+PORT="8000"
+
+# 1. Clone the bound submission repository.
+echo "==> Cloning $REPO_URL"
+git clone --depth=50 "$REPO_URL" "$WORKDIR/repo"
+cd "$WORKDIR/repo"
+
+# 2. Install dependencies. The project may be Node.js or Python.
+if [ -f package.json ]; then
+  echo "==> Installing Node.js dependencies"
+  if [ -f pnpm-lock.yaml ]; then
+    corepack enable
+    pnpm install --frozen-lockfile
+  elif [ -f yarn.lock ]; then
+    yarn install --immutable
+  else
+    npm ci 2>/dev/null || npm install
+  fi
+elif [ -f requirements.txt ]; then
+  echo "==> Installing Python dependencies"
+  python3 -m venv "$WORKDIR/venv"
+  . "$WORKDIR/venv/bin/activate"
+  pip install --upgrade pip
+  pip install -r requirements.txt
+elif [ -f pyproject.toml ]; then
+  echo "==> Installing the Python project"
+  python3 -m venv "$WORKDIR/venv"
+  . "$WORKDIR/venv/bin/activate"
+  pip install --upgrade pip
+  pip install .
+else
+  echo "==> No dependency manifest found; continuing with the repository as-is"
+fi
+
+# 3. Build and start the service when a Dockerfile is present.
+if [ -f Dockerfile ]; then
+  echo "==> Building the container"
+  docker build -t devtangan-checkin .
+  # Adjust 8000 if the container listens on another port.
+  echo "==> Starting the service on port $PORT"
+  docker run -d --name devtangan-checkin ${dockerEnv}-p "$PORT":8000 devtangan-checkin
+else
+  echo "==> No Dockerfile found; start the service manually if the project has one"
+fi
+
+# 4. Wait for the health endpoint used by the acceptance criteria.
+if [ -f Dockerfile ]; then
+  echo "==> Waiting for http://127.0.0.1:$PORT/health"
+  for attempt in $(seq 1 30); do
+    if curl --fail --silent "http://127.0.0.1:$PORT/health" >/dev/null; then
+      echo "Service is healthy."
+      break
+    fi
+    sleep 1
+  done
+fi
+
+# 5. Hand over to the checks.
+echo "==> Environment ready."
+echo "Repository: $WORKDIR/repo"
+echo "Stop the container with: docker rm -f devtangan-checkin"
+echo "Remove the workdir with: rm -rf \"$WORKDIR\""
+echo "Run the acceptance checks from the repository, or use the DeveloperTangan check-in."
+`;
+}
+
+function downloadProvisioningScript(id) {
+  const journey = sessionJourneys().find((entry) => entry.id === id);
+  if (!journey) return;
+  const blob = new Blob([provisioningScript(journey)], { type: "text/x-shellscript" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${slug(journey.title)}-provision.sh`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast("Provisioning script downloaded.");
+}
+
+function refreshPlanAndJourneys() {
+  if (!assessment) return;
+  renderPlan();
+  renderJourneys();
+  renderRequirements();
+  renderScoreStatus();
+}
+
+
+function renderScoreStatus() {
+  if (!assessment) return;
+  const { skills } = assessment;
+  const gains = journeyGains();
+  const tiers = skills.map((skill) => effectiveTier(skill, gains));
+  const counts = [3, 2, 1].map((tier) => tiers.filter((value) => value === tier).length);
+  const total = tiers.reduce((sum, tier) => sum + tier, 0);
   const overall = total >= skills.length * 2.5 ? 3 : total >= skills.length * 1.5 ? 2 : 1;
-  const counts = [3, 2, 1].map((tier) => skills.filter((skill) => skill.tier === tier).length);
-  const level = SENIORITY[result.seniority] || SENIORITY.entry;
-  $("sampleNotice").classList.toggle("hidden", !sample);
-  $("analysisWarningList").innerHTML = warnings.map((warning) => `<li>${escapeHTML(warning)}</li>`).join("");
-  $("analysisWarnings").classList.toggle("hidden", !warnings.length);
+  const raised = skills.filter((skill) => effectiveTier(skill, gains) > skill.tier).length;
   $("tierMarkLabel").textContent = TIERS[overall].label;
   $("tierMark").className = `tier-ring t${overall}`;
   $("tierMark").style.setProperty("--pct", `${(overall / 3) * 100}%`);
   $("tierMark").setAttribute("role", "img");
   $("tierMark").setAttribute("aria-label", `Overall tier: ${TIERS[overall].label}`);
-  $("roleLevel").textContent = level.label;
-  $("roleTitle").textContent = result.title;
-  $("scoreSummary").textContent = `${counts[0]} strong, ${counts[1]} partial and ${counts[2]} gap${counts[2] === 1 ? "" : "s"} across ${skills.length} requirements. ${level.note}`;
+  $("scoreSummary").textContent = raised ? `${raised} requirement${raised === 1 ? "" : "s"} raised by passed journeys.` : "";
   $("tierCounts").innerHTML = [3, 2, 1].map((tier, index) => `<div class="tier-count t${tier}"><strong>${counts[index]}</strong><span>${TIERS[tier].short}</span></div>`).join("");
-  $("reqList").innerHTML = skills.map((skill) => {
+}
+
+function requirementListHTML(result) {
+  const gains = journeyGains();
+  return result.skills.map((skill) => {
     const evidence = skill.evidence || [];
     const steps = skill.next_steps || [];
+    const tier = effectiveTier(skill, gains);
+    const raised = tier > skill.tier;
+    const journey = journeyForSkill(skill.name);
     const rows = evidence.length
       ? evidence.map(evidenceHTML).join("")
-      : `<li class="map-empty"><strong>No evidence in the profile.</strong> Build an artifact that directly answers this requirement.</li>`;
-    return `<details class="req">
-      <summary class="req-head"><span class="req-title"><span class="req-name">${escapeHTML(skill.name)}</span><span class="req-sub">${escapeHTML(skill.coverage)}</span></span><span class="tier-bar inline ${TIERS[skill.tier].key}" role="img" aria-label="Tier ${skill.tier} of 3">${tierMarkup(skill.tier)}</span><span class="badge ${TIERS[skill.tier].key}">${TIERS[skill.tier].label}</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+      : `<li class="map-empty"><strong>No evidence found.</strong> Start a journey from the plan to build some.</li>`;
+    const cells = evidence.reduce((sum, item) => sum + staticCells(item).length, 0);
+
+    const badge = raised ? `<span class="badge ${TIERS[tier].key}">${TIER_WORDS[tier]} · raised by journey</span>` : `<span class="badge ${TIERS[tier].key}">${TIERS[tier].label}</span>`;
+    return `<details class="req tier-${tier}" data-skill="${escapeHTML(skill.name)}">
+      <summary class="req-head"><span class="req-title"><span class="req-name">${escapeHTML(skill.name)}</span><span class="req-sub">${escapeHTML(skill.requirement)}</span></span>${badge}<span class="chevron" aria-hidden="true">⌄</span></summary>
       <div class="req-body">
-        <div class="map-req"><span class="map-label">Role requirement</span><p>${escapeHTML(skill.requirement)}</p></div>
-        ${steps.length ? `<div class="map-steps"><span class="map-label">${skill.tier === 3 ? "To go further" : "What to address"}</span><ul>${steps.map(nextStepHTML).join("")}</ul></div>` : ""}
-        <span class="map-label">Evidence from public profile</span>
-        <ol class="map-list">${rows}</ol>
+        ${journey ? requirementJourneyHTML(journey) : ""}
+        ${tier < 3 && steps.length ? `<div class="map-steps"><span class="map-label">What to address</span><ul>${steps.map(nextStepHTML).join("")}</ul></div>` : ""}
+        ${evidence.length ? `<details class="evidence-section" data-evidence-section open>
+          <summary><span class="map-label">Evidence</span><span class="evidence-meta muted small">${evidence.length} source${evidence.length === 1 ? "" : "s"} · ${cells} static check${cells === 1 ? "" : "s"}</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+          <ol class="map-list">${rows}</ol>
+        </details>` : `<ol class="map-list">${rows}</ol>`}
       </div>
     </details>`;
   }).join("");
-  $("sub-projects").innerHTML = `<div class="grid">${result.projects.map((project, index) => `<article class="item"><p class="eyebrow">Build your own</p><h3 class="item-title">${escapeHTML(project.title)}</h3><p class="muted small">${escapeHTML(project.description)}</p>${chips(project.tags)}<div class="item-foot"><span class="muted">${escapeHTML(project.duration)}</span><button class="btn small" data-project="${index}">View brief</button></div></article>`).join("")}</div>`;
-  renderUpskilling();
-  $("jobList").innerHTML = result.jobs.length
-    ? result.jobs.map((job, index) => `<article class="item"><span class="badge ${TIERS[job.tier].key}">${JOB_TIERS[job.tier]}</span><h3 class="item-title">${escapeHTML(job.title)}</h3><p class="item-meta">${escapeHTML(job.company)}</p><p class="item-meta">${escapeHTML(job.location)}</p><div class="item-foot"><span class="small">${escapeHTML(job.salary)}</span><button class="btn small" data-job="${index}">Details</button></div></article>`).join("")
-    : '<p class="empty">No live job postings right now. See the notes above.</p>';
+}
+
+function renderRequirements() {
+  if (!assessment) return;
+  const open = new Set([...$("reqList").querySelectorAll("details.req[open]")].map((node) => node.dataset.skill));
+  const closedEvidence = new Set([...$("reqList").querySelectorAll(".evidence-section:not([open])")].map((node) => node.closest(".req").dataset.skill));
+  $("reqList").innerHTML = requirementListHTML(assessment);
+  $("reqList").querySelectorAll("details.req").forEach((node) => {
+    if (open.has(node.dataset.skill)) node.open = true;
+    if (closedEvidence.has(node.dataset.skill)) node.querySelector(".evidence-section")?.removeAttribute("open");
+  });
+}
+
+function renderAssessment(result, warnings = [], sample = false) {
+  assessment = result;
+  const { skills } = result;
+  const level = SENIORITY[result.seniority] || SENIORITY.entry;
+  $("sampleNotice").classList.toggle("hidden", !sample);
+  $("analysisWarningList").innerHTML = warnings.map((warning) => `<li>${escapeHTML(warning)}</li>`).join("");
+  $("analysisWarnings").classList.toggle("hidden", !warnings.length);
+  $("roleLevel").textContent = level.label;
+  $("roleTitle").textContent = result.title;
+  renderScoreStatus();
+  renderRequirements();
+  renderPlan();
+  renderJourneys();
+  renderOpportunities();
   $("results").classList.remove("hidden");
 }
 
@@ -426,16 +1294,57 @@ function publicEvents() {
   return events.filter((event) => event.status === "verified" && event.date >= today()).sort((a, b) => a.date.localeCompare(b.date));
 }
 
-function eventRows(items) {
+function eventRows(items, limit = Infinity) {
   if (!items.length) return '<p class="empty">No matching events. Try another state or niche.</p>';
-  return items.map((event) => `<article class="list-row"><div class="left"><p class="item-title">${escapeHTML(event.title)}</p><p class="item-meta">${dateLabel(event.date)} · ${escapeHTML(event.state)} · ${escapeHTML(event.type)}</p>${chips([event.niche, event.price || "Free"])}</div><button class="btn small" data-event="${escapeHTML(event.id)}">Details</button></article>`).join("");
+  return clampHTML(items.map((event) => `<article class="list-row"><div class="left"><p class="item-title">${escapeHTML(event.title)}</p><p class="item-meta">${dateLabel(event.date)} · ${escapeHTML(event.state)} · ${escapeHTML(event.type)}</p>${chips([event.niche, event.price || "Free"])}</div><button class="btn small" data-event="${escapeHTML(event.id)}">Details</button></article>`), limit, "events");
+}
+
+// A job card that flips over on hover (or keyboard focus): the front is the summary, the back the posting and a link to it.
+function jobFlipCardHTML(job) {
+  const url = safeUrl(job.url);
+  const meta = [job.location, job.schedule, job.remote ? "Remote-friendly" : "", job.posted].filter(Boolean);
+  return `<article class="job-flip t${job.tier}" tabindex="0" aria-label="${escapeHTML(`${job.title} at ${job.company}`)}">
+    <div class="job-flip-inner">
+      <div class="item job-card job-face job-front t${job.tier}">
+        <span class="badge ${TIERS[job.tier].key}">${JOB_TIERS[job.tier]}</span>
+        <h3 class="item-title">${escapeHTML(job.title)}</h3>
+        <p class="item-meta">${escapeHTML(job.company)}</p>
+        <p class="item-meta">${escapeHTML(job.location)}</p>
+        <div class="item-foot"><span class="small">${escapeHTML(job.salary)}</span><span class="muted small job-flip-hint" aria-hidden="true">Hover for details</span></div>
+      </div>
+      <div class="item job-card job-face job-back t${job.tier}">
+        <h3 class="item-title">${escapeHTML(job.title)}</h3>
+        <p class="item-meta"><strong>${escapeHTML(job.company)}</strong>${meta.length ? ` · ${meta.map(escapeHTML).join(" · ")}` : ""}</p>
+        <div class="job-back-text">${formatJobText(job.description)}</div>
+        <div class="item-foot">${url ? `<a class="btn small primary" href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">View job posting ↗</a>` : '<span class="muted small">No link to this posting</span>'}</div>
+      </div>
+    </div>
+  </article>`;
+}
+
+// Jobs and events follow the "Near" filter in the Opportunities card.
+function renderJobs() {
+  if (!assessment) return;
+  const state = $("analysisLocation").value;
+  const near = (job) => state === "all" || new RegExp(`${state}|remote`, "i").test(job.location || "") || job.remote;
+  const jobs = assessment.jobs.map((job, index) => ({ job, index })).filter(({ job }) => near(job));
+  $("jobList").innerHTML = jobs.length
+    ? clampHTML(jobs.map(({ job }) => jobFlipCardHTML(job)), 4, "jobs")
+    : assessment.jobs.length
+      ? `<p class="empty">No matching jobs near ${escapeHTML(state)}. Try another location.</p>`
+      : '<p class="empty">No live job postings right now. See the notes above.</p>';
+}
+
+function renderOpportunities() {
+  renderJobs();
+  renderUpskilling();
 }
 
 function renderUpskilling() {
   if (!assessment) return;
   const state = $("analysisLocation").value;
   const matching = publicEvents().filter((event) => (event.niche === assessment.niche || event.niche === "Cloud / DevOps") && (state === "all" || event.state === state || event.state === "Online"));
-  $("sub-events").innerHTML = `<p class="section-label">Events ${state === "all" ? "across Malaysia" : `near ${escapeHTML(state)}`}</p><div class="list">${eventRows(matching)}</div><p class="section-label">Online learning</p><div class="grid">${assessment.resources.map((resource, index) => `<article class="item"><p class="eyebrow">${escapeHTML(resource.type)}</p><h3 class="item-title">${escapeHTML(resource.title)}</h3><p class="muted small">${escapeHTML(resource.description)}</p><div class="item-foot"><span class="muted">${escapeHTML(resource.duration)}</span><button class="btn small" data-resource="${index}">View path</button></div></article>`).join("")}</div>`;
+  $("sub-events").innerHTML = `<section class="layer-panel layer-events"><p class="section-label layer-head">Events ${state === "all" ? "across Malaysia" : `near ${escapeHTML(state)}`}</p><div class="list">${eventRows(matching, 4)}</div></section><section class="layer-panel layer-learning"><p class="section-label layer-head">Online learning</p><div class="grid">${clampHTML(assessment.resources.map((resource, index) => `<article class="item"><p class="eyebrow">${escapeHTML(resource.type)}</p><h3 class="item-title">${escapeHTML(resource.title)}</h3><p class="muted small">${escapeHTML(resource.description)}</p><div class="item-foot"><span class="muted">${escapeHTML(resource.duration)}</span><button class="btn small" data-resource="${index}">View path</button></div></article>`), 4, "courses")}</div></section>`;
 }
 
 let exploreScene;
@@ -567,8 +1476,14 @@ function renderExploreKey(rows, nicheIndex) {
   const heading = { supply: "Profile mix", demand: "Opening mix", gap: "Gap by niche" }[exploreMetric];
   const gap = exploreMetric === "gap";
   $("exploreMapKey").innerHTML = MOCK.niches.map(({ name }, index) => chip([name, exploreNicheColors[index]])).join("") +
-    (gap ? '<span class="muted">Muted colors = surplus. Stack size includes both shortages and surpluses.</span>' : "");
+    (gap ? infoTip("Muted colors = surplus. Stack size includes both shortages and surpluses.") : "");
   composition.innerHTML = `<h4>${heading}</h4><div class="explore-map-composition-bar" aria-hidden="true">${segments.map(({ value, color }) => `<span style="flex:${Math.abs(value)};background:${exploreHex(color)}"></span>`).join("")}</div><ul>${segments.map(({ value, color }, index) => `<li><span>${swatch(color)}${escapeHTML(MOCK.niches[index].name)}</span><strong>${gap ? exploreSigned(value) : value.toLocaleString()}</strong></li>`).join("")}</ul>`;
+}
+
+// A small "?" that shows its how-to or caveat text on hover or focus, instead of a line of small print
+function infoTip(text) {
+  const safe = escapeHTML(text);
+  return `<span class="info-tip" tabindex="0" role="img" aria-label="${safe}" data-tip="${safe}">?</span>`;
 }
 
 // ---- Evidence behind the selected region's numbers ----
@@ -647,20 +1562,18 @@ function renderExploreEvidence(rows, nicheIndex) {
     <section>
       <h4>Demand · job openings</h4>
       <div class="explore-map-evidence-stats">${stat(openings.toLocaleString(), "open roles")}${stat(change(openings, previous && sum(previous, "demand")), vs)}${stat(escapeHTML(niche || topNiche), niche ? "niche" : "top hiring niche", true)}</div>
-      <p class="section-label">Sample job postings</p>
+      <p class="section-label">Sample job postings ${infoTip("Illustrative postings sized to the region's openings.")}</p>
       ${postings.length ? `<ul>${postings.map((job) => `<li><div><strong>${escapeHTML(job.title)}</strong><span>${escapeHTML(job.company)} · ${escapeHTML(job.place)} · ${job.mode}</span><span>${job.salary} · ${escapeHTML(job.niche)}</span></div><span class="muted small">${job.posted}</span></li>`).join("")}</ul>` : '<p class="muted small">No open roles for this selection.</p>'}
-      <p class="muted small">Illustrative postings sized to the region's openings.</p>
     </section>
     <section>
       <h4>Supply · talent and activity</h4>
       <div class="explore-map-evidence-stats">${stat(profiles.toLocaleString(), "profiles")}${stat(submissions.toLocaleString(), "profile submissions this quarter")}${stat(submitted, "event submissions")}</div>
-      <p class="section-label">Profiles by niche</p>
+      <p class="section-label">Profiles by niche ${infoTip(`Numbers in italics are the change since ${previous ? explorePeriods[explorePeriod - 1] : "the previous quarter"}.`)}</p>
       <ul class="explore-evidence-bars">${supplyRows.map(({ name, color, now, added }) => `<li><span class="name"><i style="background:${exploreHex(color)}"></i>${escapeHTML(name)}</span><span class="bar"><span style="width:${now / maxSupply * 100}%;background:${exploreHex(color)}"></span></span><span class="value">${now.toLocaleString()}${added === null ? "" : ` <em>${added >= 0 ? "+" : "−"}${Math.abs(added)}</em>`}</span></li>`).join("")}</ul>
-      <p class="muted small">Numbers in italics are the change since ${previous ? explorePeriods[explorePeriod - 1] : "the previous quarter"}.</p>
       <p class="section-label">Events building skills here</p>
       ${shownEvents.length ? `${localEvents.length ? "" : `<p class="muted small">No events listed in ${escapeHTML(state)} yet — online events open to everyone:</p>`}<ul>${shownEvents.map(eventRow).join("")}</ul>${localEvents.length > shownEvents.length ? `<p class="muted small">+${localEvents.length - shownEvents.length} more in the <a href="#community">Community directory</a>.</p>` : ""}` : `<p class="muted small">No upcoming events listed${state === "all" ? "" : ` in ${escapeHTML(state)}`} for this niche.</p>`}
-      <p class="section-label">Institutions supplying talent</p>
-      ${linked.length ? `<ul>${linked.map((item) => `<li><div><strong>${escapeHTML(item.name)}</strong><span>${escapeHTML(item.type)} · ${escapeHTML(item.state)}</span><span>${item.niches.map(escapeHTML).join(", ")}</span></div><span class="explore-evidence-count"><strong>${item.profiles.toLocaleString()}</strong><span>profiles</span></span></li>`).join("")}</ul><p class="muted small">Profile counts per institution are illustrative.</p>` : `<p class="muted small">No listed institutions in ${escapeHTML(state)} teach this niche — local profiles are self-taught or trained elsewhere.</p>`}
+      <p class="section-label">Institutions supplying talent ${linked.length ? infoTip("Profile counts per institution are illustrative.") : ""}</p>
+      ${linked.length ? `<ul>${linked.map((item) => `<li><div><strong>${escapeHTML(item.name)}</strong><span>${escapeHTML(item.type)} · ${escapeHTML(item.state)}</span><span>${item.niches.map(escapeHTML).join(", ")}</span></div><span class="explore-evidence-count"><strong>${item.profiles.toLocaleString()}</strong><span>profiles</span></span></li>`).join("")}</ul>` : `<p class="muted small">No listed institutions in ${escapeHTML(state)} teach this niche — local profiles are self-taught or trained elsewhere.</p>`}
     </section>`;
 }
 
@@ -701,7 +1614,9 @@ function renderExploreMap() {
     for (const id of ["exploreMapReset", "exploreMapZoomIn", "exploreMapZoomOut"]) $(id).disabled = false;
     if (exploreScene.kind === "2d") {
       $("exploreMapType").textContent = "Malaysia · 2D map";
-      $("exploreMapHint").textContent = "Drag to pan, scroll or use + and − to zoom. Select a region to show it on its own.";
+      const hint = "Drag to pan, scroll or use + and − to zoom. Select a region to show it on its own.";
+      $("exploreMapHint").dataset.tip = hint;
+      $("exploreMapHint").setAttribute("aria-label", hint);
     }
   } else if (!exploreSceneLoad) {
     exploreSceneLoad = Promise.all([loadExploreScript("./assets/reference-boundaries.js"), loadExploreScript("./explore-map.js")])
@@ -756,6 +1671,7 @@ let linkReturn = null;          // { platform, handle, opened } when Analyze sen
 let linkTarget = null;          // platform being linked in the link dialog
 let exampleMode = false;        // "Try an example" data skips the ownership check
 let pickedProjects = new Set(); // "GitHub:ml-starter"
+let excludedAccounts = new Set(); // linked platforms left out of this scan
 let jobAnalysis = null;         // requirements read from the target jobs: { text, jobs, requirements }
 let pickerSeededFor = null;     // job text the best-matching projects were last ticked for
 let sessionSeq = 1;
@@ -766,7 +1682,6 @@ const platformLogo = (platform) => (platform.icon
   : `<span class="platform-logo badge" aria-hidden="true">${escapeHTML(platform.name.slice(0, 2))}</span>`);
 const platformNamed = (name) => MOCK.platforms.find((platform) => platform.name === name);
 const isOAuth = (name) => MOCK.oauth_platforms.includes(name);
-const tierCounts = (result) => [3, 2, 1].map((tier) => result.skills.filter((skill) => skill.tier === tier).length);
 function overallTier(result) {
   const total = result.skills.reduce((sum, skill) => sum + skill.tier, 0);
   return total >= result.skills.length * 2.5 ? 3 : total >= result.skills.length * 1.5 ? 2 : 1;
@@ -829,8 +1744,10 @@ function termsOf(text) {
 }
 
 // One job per blank-line-separated block; a block of bare links is one job per link.
+// A pasted posting has blank lines between its own sections, so separate postings are split on a line of "---".
+// Text made only of links is one job per link.
 function splitJobs(text) {
-  return text.split(/\n\s*\n/).map((block) => block.trim()).filter(Boolean).flatMap((block) => {
+  return text.split(/^\s*-{3,}\s*$/m).map((block) => block.trim()).filter(Boolean).flatMap((block) => {
     const lines = block.split("\n").map((line) => line.trim()).filter(Boolean);
     return lines.every((line) => /^https?:\/\/\S+$/i.test(line)) ? lines : [block];
   }).slice(0, MAX_JOBS);
@@ -901,22 +1818,17 @@ function jobsStale() {
 function renderJobRequirements() {
   const stale = jobsStale();
   const hasJobs = Boolean($("job").value.trim());
-  $("readJobs").textContent = jobAnalysis && stale ? "Read requirements again" : "Read requirements";
+  $("readJobs").textContent = jobAnalysis && stale ? "Re-rank for the new job" : "Rank my work for this job";
   $("readJobs").disabled = !hasJobs;
-  $("readJobsNote").textContent = jobAnalysis && stale && hasJobs ? "Your jobs changed since you last read them." : "";
-  $("jobReqs").classList.toggle("hidden", stale);
-  if (stale) return;
-  const { jobs, requirements } = jobAnalysis;
-  $("jobReqsWho").textContent = jobs.length === 1 ? "this job asks" : `these ${jobs.length} jobs ask`;
-  $("jobReqsJobs").innerHTML = jobs.length > 1 ? chips(jobs.map((job) => job.title)) : `<p class="muted small">${escapeHTML(jobs[0].title)}</p>`;
-  $("jobReqsList").innerHTML = requirements.map((req) => `<li><strong>${escapeHTML(req.name)}</strong><span class="muted small">${escapeHTML(req.requirement)}${jobs.length > 1 ? ` · in ${req.jobs.size} of ${jobs.length} jobs` : ""}</span></li>`).join("");
+  $("readJobs").classList.toggle("hidden", Boolean(jobAnalysis) && !stale);
+  $("readJobsNote").textContent = jobAnalysis && stale && hasJobs ? "The job changed since your work was ranked." : "";
 }
 
 function renderPicker(checks) {
   const groups = [...new Map(checks.filter((check) => check.state === "ok" && MOCK.linked_projects[check.platform.name]).map((check) => [check.platform.name, check])).values()];
   const ready = !jobsStale();
   $("projectPicker").classList.toggle("hidden", !groups.length || !ready);
-  const hint = !ready ? "" : !groups.length ? "Link the accounts you pasted and your projects will be ranked here." : "";
+  const hint = !ready ? "" : !groups.length ? "Bind a platform that shows your work — GitHub, GitLab, Kaggle, CTFtime or itch.io — and your past work will be ranked here for a deep scan." : "";
   $("pickerHint").textContent = hint;
   $("pickerHint").classList.toggle("hidden", !hint || !profileLines().length);
   if (!groups.length || !ready) return;
@@ -925,15 +1837,21 @@ function renderPicker(checks) {
   // Tick the projects that fit for you, once per set of jobs; your own ticks are kept after that.
   if (pickerSeededFor !== jobAnalysis.text) {
     pickerSeededFor = jobAnalysis.text;
-    const matching = ranked.filter((entry) => entry.score >= 15);
-    pickedProjects = new Set((matching.length ? matching : ranked.filter((entry) => entry.item.pinned)).map((entry) => entry.key));
+    const eligible = ranked.filter((entry) => !entry.item.fork);
+    const matching = eligible.filter((entry) => entry.score >= 15);
+    pickedProjects = new Set((matching.length ? matching : eligible.filter((entry) => entry.item.pinned)).map((entry) => entry.key));
   }
+  // Forks are hard-flagged: they can't be deep-scanned as your work.
+  ranked.forEach((entry) => entry.item.fork && pickedProjects.delete(entry.key));
   let picked = 0;
   $("pickerGroups").innerHTML = ranked.map(({ check, item, key, score, covers, related }) => {
     if (pickedProjects.has(key)) picked++;
     const fit = suitability(score);
     const handle = check.linked?.handle || check.handle;
-    return `<li><label class="pick fit-${fit.key}"><input type="checkbox" data-pick="${escapeHTML(key)}" ${pickedProjects.has(key) ? "checked" : ""} />${platformLogo(check.platform)}<span class="pick-main"><strong>${escapeHTML(item.name)}</strong><span class="fit-badge">${fit.label}</span>${item.pinned ? '<span class="pin">Pinned</span>' : ""}<span class="muted small">${escapeHTML(item.description)}</span>${covers.length ? `<span class="pick-covers small">Shows: ${covers.map(escapeHTML).join(", ")}</span>` : ""}${related.length ? `<span class="pick-covers muted small">Related: ${related.map(escapeHTML).join(", ")}</span>` : ""}</span><span class="pick-meta muted small"><span class="fit-score">${score}%</span>${escapeHTML(check.platform.name)}${handle ? ` @${escapeHTML(handle)}` : ""} · ${escapeHTML(item.language)}${item.stars ? ` · ★ ${item.stars}` : ""}</span></label></li>`;
+    const flags = item.fork
+      ? '<span class="pick-flag bad">Fork: can\'t count as your work</span>'
+      : item.commits === 1 ? '<span class="pick-flag warn">1 commit: weak evidence</span>' : "";
+    return `<li><label class="pick fit-${item.fork ? "none" : fit.key}${item.fork ? " is-fork" : ""}"><input type="checkbox" data-pick="${escapeHTML(key)}" ${pickedProjects.has(key) ? "checked" : ""} ${item.fork ? "disabled" : ""} />${platformLogo(check.platform)}<span class="pick-main"><strong>${escapeHTML(item.name)}</strong>${flags}<span class="muted small">${escapeHTML(item.description)}</span>${covers.length ? `<span class="pick-covers small">Shows: ${covers.map(escapeHTML).join(", ")}</span>` : ""}${related.length ? `<span class="pick-covers pick-related small"><span class="muted">Related:</span>${related.map((name) => `<span class="related-pill">${escapeHTML(name)}</span>`).join("")}</span>` : ""}</span>${item.fork ? "" : `<span class="pick-fit small">${fit.label}</span>`}</label></li>`;
   }).join("");
   $("pickerCount").textContent = `${picked} of ${ranked.length} selected`;
 }
@@ -953,31 +1871,27 @@ function pickerKeys() {
 function renderAnalyzeForm() {
   const lines = profileLines();
   const checks = lines.map(checkProfileLine);
-  $("detected").innerHTML = checks.map(linkStatusRow).join("");
-  const retired = [...new Map(checks.filter((check) => check.retired).map((check) => [check.retired.name, check.retired])).values()];
-  $("profileRetired").innerHTML = retired.map((platform) => escapeHTML(platform.message)).join("<br>");
-  $("profileRetired").classList.toggle("hidden", !retired.length);
+  renderLinkedAccounts();
+  renderPracticalNote(checks);
   renderJobRequirements();
   renderPicker(checks);
-  const linkedOk = lines.length > 0 && checks.every((check) => ["ok", "retired"].includes(check.state));
-  const jobsRead = !jobsStale();
-  const keys = pickerKeys();
-  $("stepLink").className = linkedOk ? "done" : lines.length ? "current" : "";
-  $("stepJob").className = jobsRead ? "done" : linkedOk || $("job").value.trim() ? "current" : "";
-  $("stepPick").className = linkedOk && jobsRead && (!keys || keys.length) ? "done" : linkedOk && jobsRead ? "current" : "";
-  renderDockLinks(checks);
 }
 
-function renderDockLinks(checks = profileLines().map(checkProfileLine)) {
-  const pasted = new Set(checks.filter((check) => check.platform).map((check) => check.platform.name));
-  $("linksLabelText").textContent = session ? "Linked accounts" : "Supported platforms";
-  $("manageLinks").classList.toggle("hidden", !session);
-  const platforms = session ? [...MOCK.platforms].sort((a, b) => Boolean(session.linked[b.name]) - Boolean(session.linked[a.name])) : MOCK.platforms;
-  $("dockLinks").innerHTML = platforms.map((platform) => {
-    const linked = session?.linked[platform.name];
-    const state = linked ? "on" : pasted.has(platform.name) ? (session ? "need" : "on") : "";
-    const note = linked ? `@${escapeHTML(linked.handle)}` : session && pasted.has(platform.name) ? "Needs linking" : "";
-    return `<li class="${state}">${platformLogo(platform)}<span class="dock-link-name">${escapeHTML(platform.name)}${note ? `<span class="muted">${note}</span>` : ""}</span><span class="dot" aria-hidden="true"></span></li>`;
+function renderLinkedAccounts() {
+  renderScanSecrets();
+  const platforms = linkedPlatforms();
+  $("linkedCount").textContent = platforms.length ? `${platforms.length - [...excludedAccounts].filter((name) => session?.linked[name]).length} of ${platforms.length} included` : "";
+  if (!session) {
+    $("linkedAccounts").innerHTML = '<li class="dock-empty">Log in to see your linked accounts.</li>';
+    return;
+  }
+  if (!platforms.length) {
+    $("linkedAccounts").innerHTML = '<li class="dock-empty">No linked accounts yet. <a href="#profile">Link one</a> to scan your work.</li>';
+    return;
+  }
+  $("linkedAccounts").innerHTML = platforms.map((platform) => {
+    const included = !excludedAccounts.has(platform.name);
+    return `<li><label class="acct${included ? " on" : ""}"><input type="checkbox" data-account="${escapeHTML(platform.name)}" ${included ? "checked" : ""} />${platformLogo(platform)}<span class="acct-main"><strong>${escapeHTML(platform.name)}</strong><span class="muted small">@${escapeHTML(session.linked[platform.name].handle)} · ${escapeHTML(platform.evidence)}</span></span>${platform.practical ? '<span class="acct-tag">Practical work</span>' : ""}</label></li>`;
   }).join("");
 }
 
@@ -1002,11 +1916,9 @@ function renderSessionList() {
     const group = bucket(item.updated);
     const heading = group !== last ? `<li class="session-group">${group}</li>` : "";
     last = group;
-    const [strong, partial, gaps] = tierCounts(item.result);
     return `${heading}<li><button type="button" class="session-item${item.id === activeSessionId ? " active" : ""}" data-session="${item.id}" ${item.id === activeSessionId ? 'aria-current="true"' : ""}>
       <span class="session-dot t${overallTier(item.result)}" aria-hidden="true"></span>
-      <span class="session-text"><strong>${escapeHTML(item.name)}</strong><span class="muted small">${timeAgo(item.updated)} · ${item.projects?.length ?? 0} project${item.projects?.length === 1 ? "" : "s"}</span>
-      <span class="session-tiers small" aria-label="${strong} strong, ${partial} partial, ${gaps} gaps"><span class="t3">${strong}</span><span class="t2">${partial}</span><span class="t1">${gaps}</span></span></span>
+      <span class="session-text"><strong>${escapeHTML(item.name)}</strong><span class="muted small">${timeAgo(item.updated)} · ${TIERS[overallTier(item.result)].label}</span></span>
     </button></li>`;
   }).join("");
 }
@@ -1017,7 +1929,6 @@ function renderDock() {
   $("dockEmail").textContent = session ? session.email : "to save your sessions";
   $("dockProfile").setAttribute("aria-label", session ? `Open your profile, ${session.name}` : "Log in");
   renderSessionList();
-  renderDockLinks();
 }
 
 function renderSessionHead() {
@@ -1025,8 +1936,7 @@ function renderSessionHead() {
   $("sessionHead").classList.toggle("hidden", !item);
   if (!item) return;
   if (document.activeElement !== $("sessionName")) $("sessionName").value = item.name;
-  const projects = item.projects?.length ?? 0;
-  $("sessionMeta").textContent = [`Saved ${dateTime(item.updated)}`, `${projects} project${projects === 1 ? "" : "s"} evaluated`, item.resumeName ? `Resume: ${item.resumeName}` : "", item.example ? "Example data" : ""].filter(Boolean).join(" · ");
+  $("sessionMeta").textContent = [`Saved ${dateTime(item.updated)}`, item.resumeName ? `Resume: ${item.resumeName}` : ""].filter(Boolean).join(" · ");
 }
 
 function renderAnalyze() {
@@ -1042,6 +1952,8 @@ function clearAnalyzeForm() {
   pickedProjects = new Set();
   jobAnalysis = null;
   pickerSeededFor = null;
+  currentPlan = [];
+  excludedAccounts = new Set();
   exampleMode = false;
   showError("analysisError", "");
   $("results").classList.add("hidden");
@@ -1059,7 +1971,8 @@ function loadSession(id) {
   activeSessionId = id;
   clearAnalyzeForm();
   exampleMode = Boolean(item.example);
-  $("profiles").value = item.profiles;
+  const scanned = new Set(String(item.profiles).split("\n").map((line) => recognizeProfile(line.trim())?.name).filter(Boolean));
+  excludedAccounts = new Set(linkedPlatforms().map((platform) => platform.name).filter((name) => !scanned.has(name)));
   $("job").value = item.job;
   $("analysisLocation").value = item.location || "all";
   jobAnalysis = readJobRequirements(item.job.trim());
@@ -1098,25 +2011,47 @@ function seedDemoAnalyses() {
 }
 
 function newAccount(name, email) {
-  const account = { name, email, points: 100, contributions: structuredClone(MOCK.contributions), redeemed: [], shares: new Set(), linked: {}, analyses: [], joined: today() };
+  const account = { name, email, points: 100, contributions: structuredClone(MOCK.contributions), redeemed: [], shares: new Set(), linked: {}, analyses: [], journeys: [], joined: today() };
   if (email.toLowerCase() === DEMO_EMAIL) {
-    // The demo account comes with linked accounts and two earlier sessions, so the whole flow can be tried at once.
+    // The demo account comes with linked accounts, two earlier sessions and a journey in progress, so the whole flow
+    // can be tried at once.
     const at = today();
-    account.linked = { GitHub: { handle: "aisyah-dev", at }, Kaggle: { handle: "aisyahr", at }, "Hugging Face": { handle: "aisyah-dev", at } };
+    account.linked = { GitHub: { handle: "aisyah-dev", at }, GitLab: { handle: "aisyah-dev", at }, Kaggle: { handle: "aisyahr", at }, "Hugging Face": { handle: "aisyah-dev", at }, CTFtime: { handle: "aisyah-sec", at } };
     account.analyses = seedDemoAnalyses();
+    const project = MOCK.assessments.web.projects[0];
+    account.journeys = [{
+      id: "j-demo-1",
+      sessionId: account.analyses[0].id,
+      key: `build:${project.title}`,
+      kind: "build",
+      platform: "GitHub",
+      title: project.title,
+      skill: "Accessibility",
+      skills: ["Accessibility"],
+      criteria: [...project.criteria],
+      diff: project.diff,
+      submissionUrl: "https://github.com/aisyah-dev/build-an-accessible-community-directory-submission",
+      impact: { ...project.impact },
+      checked: [0, 1],
+      failed: project.criteria.map((_, index) => index).slice(2),
+      history: [{ at: new Date(Date.now() - 86400000).toISOString(), passed: 2, total: project.criteria.length, newly: 2 }],
+      status: "active",
+      started: new Date(Date.now() - 2 * 86400000).toISOString()
+    }];
   }
   return account;
 }
 
 // ---- Login page ----
 const LOGIN_COPY = {
-  analyze: ["Analyze your fit", "Log in to run your analysis", "We kept everything you typed. Next, link the accounts you pasted so we only analyze profiles that are yours."],
+  analyze: ["Analyze your fit", "Log in to run your analysis", "We kept your target job. Once you're in, we scan the accounts you've linked."],
   contribute: ["Help the community find its next event", "Contributor login", "Share public tech events in Malaysia. We’ll review each listing before it appears in Explore."],
   rewards: ["Rewards shop", "Log in to see your rewards", "Spend the points you earn from verified event contributions on tech event tickets."],
   profile: ["Welcome to DeveloperTangan", "Log in", "One account for analyzing your fit, saving your sessions and contributing events."]
 };
 
 function renderLogin() {
+  $("authView").classList.remove("hidden");
   const [eyebrow, title, intro] = LOGIN_COPY[authNext] || LOGIN_COPY.profile;
   $("authEyebrow").textContent = eyebrow;
   $("authTitle").textContent = signup ? "Create your account" : title;
@@ -1209,7 +2144,7 @@ function renderAccountUI() {
   $("accountLink").href = session ? "#profile" : "#login";
   $("accountLink").setAttribute("aria-label", session ? `Your profile, ${session.name}` : "Log in");
   $("accountLink").title = session ? `${session.name} · Profile` : "Log in";
-  $("qualityRewardsLink").classList.toggle("hidden", !session);
+  $("rewardsTab").classList.toggle("hidden", !session);
   renderDock();
   $("anGate").classList.toggle("hidden", Boolean(session));
 }
@@ -1217,6 +2152,7 @@ function renderAccountUI() {
 function logout() {
   closeModal();
   session = null;
+  secretVault.clear();
   contribFilter = "all";
   activeSessionId = null;
   linkReturn = null;
@@ -1253,7 +2189,7 @@ $("dockProfile").addEventListener("click", () => {
 });
 $("newSession").addEventListener("click", () => {
   newSession();
-  $("profiles").focus();
+  $("job").focus();
 });
 $("dockToggle").addEventListener("click", () => {
   const open = $("dockBody").classList.toggle("open");
@@ -1270,6 +2206,7 @@ $("deleteSession").addEventListener("click", () => {
   const item = session?.analyses.find((entry) => entry.id === activeSessionId);
   if (!item || !window.confirm(`Delete "${item.name}"? This can't be undone.`)) return;
   session.analyses = session.analyses.filter((entry) => entry !== item);
+  session.journeys = (session.journeys || []).filter((journey) => journey.sessionId !== item.id);
   newSession();
   toast("Session deleted.");
 });
@@ -1282,7 +2219,7 @@ $("pickerGroups").addEventListener("change", (event) => {
 });
 $("job").addEventListener("input", renderAnalyzeForm);
 $("readJobs").addEventListener("click", () => {
-  if (readJobs()) ($("projectPicker").classList.contains("hidden") ? $("jobReqs") : $("projectPicker")).scrollIntoView({ block: "nearest", behavior: "smooth" });
+  if (readJobs()) $("projectPicker").scrollIntoView({ block: "nearest", behavior: "smooth" });
 });
 $("profileEdit").addEventListener("click", openAccountModal);
 $("profileLogout").addEventListener("click", logout);
@@ -1345,7 +2282,7 @@ function renderContributor() {
   $("authView").classList.toggle("hidden", Boolean(session));
   $("dashView").classList.toggle("hidden", !session);
   if (!session) return;
-  $("qualityRewardsLink").classList.remove("hidden");
+  $("rewardsTab").classList.remove("hidden");
   const groups = {
     all: session.contributions,
     pending: session.contributions.filter((item) => ["submitted", "reviewing"].includes(item.status)),
@@ -1500,7 +2437,7 @@ function renderRewards() {
     return;
   }
   if (shop.filtersHidden === null) shop.filtersHidden = window.matchMedia("(max-width: 900px)").matches;
-  $("qualityRewardsLink").classList.remove("hidden");
+  $("rewardsTab").classList.remove("hidden");
   $("rewardPoints").textContent = session.points.toLocaleString();
   $("shopLayout").classList.toggle("filters-hidden", shop.filtersHidden);
   $("toggleFilters").setAttribute("aria-expanded", String(!shop.filtersHidden));
@@ -1598,6 +2535,131 @@ function reviewContribution(id) {
   renderUpskilling();
 }
 
+// ---- Sticker fields: the landing page's pattern and the band at the top of the other pages ----
+// The pattern is drawn sticker by sticker in the layout of the original repeating pattern, so the stickers that come
+// within STICKER_MARGIN of the logo's artwork can slide straight outward, just far enough; every other sticker stays
+// where the pattern puts it. Positions are in the pattern tile's units (1440 × 810), top-left corner.
+const STICKER_TILE = { width: 1440, height: 810 };
+const STICKER_TILE_PX = 998; // one repeat of the pattern on screen, in css px
+const STICKER_MARGIN = 24; // stickers closer than this to the logo are pushed until they're this far from it
+const STICKER_GAP = 8; // gap kept between a nudged sticker and its neighbours
+const STICKERS = [
+  [65.8, 60.8, 215.8, 114.2], [291.7, 200.8, 225, 113.3], [375.8, 411.7, 175.8, 125], [653.3, 284.2, 134.2, 135.8],
+  [969.2, 212.5, 134.2, 119.2], [139.2, 587.5, 141.7, 113.3], [827.5, 53.3, 134.2, 119.2], [1200, 39.2, 108.3, 136.7],
+  [553.3, 50.8, 134.2, 166.7], [535.8, 515.8, 133.3, 154.2], [80.8, 335, 158.3, 156.7], [1188.3, 320.8, 145.8, 164.2],
+  [840, 430, 220.8, 130], [1143.3, 588.3, 146.7, 127.5], [792.5, 615.8, 119.2, 130],
+].map(([x, y, w, h], i) => ({ x, y, w, h, src: `logo/stickers/sticker-${i + 1}.webp` }));
+// Where the artwork sits inside the logo SVG (681 × 440.3): the rest of the image is empty space.
+const LOGO_ARTWORK = { left: 200 / 681, top: 77 / 440.3, width: 433 / 681, height: 343 / 440.3 };
+
+// A stable 0–1 number per sticker, so each one keeps its own rhythm across layouts.
+function seeded(key, salt) {
+  let hash = 2166136261 ^ salt;
+  for (const char of key) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  return ((hash >>> 0) % 10000) / 10000;
+}
+
+const boxesOverlap = (a, b, pad = 0) => a.x < b.x + b.w + pad && b.x < a.x + a.w + pad && a.y < b.y + b.h + pad && b.y < a.y + a.h + pad;
+
+function logoArtworkRect() {
+  const box = $("homeLogo").getBoundingClientRect();
+  if (!box.width) return null;
+  return {
+    left: box.left + box.width * LOGO_ARTWORK.left,
+    top: box.top + box.height * LOGO_ARTWORK.top,
+    width: box.width * LOGO_ARTWORK.width,
+    height: box.height * LOGO_ARTWORK.height,
+  };
+}
+
+function arrangeStickers(bounds, tileWidth, avoid) {
+  const scale = tileWidth / STICKER_TILE.width;
+  const tileW = STICKER_TILE.width * scale;
+  const tileH = STICKER_TILE.height * scale;
+  // every sticker of every tile that reaches into the field, as a repeating background would draw them
+  const all = [];
+  for (let ty = 0; ty * tileH < bounds.height; ty++)
+    for (let tx = 0; tx * tileW < bounds.width; tx++)
+      STICKERS.forEach((s, i) => {
+        const box = { x: tx * tileW + s.x * scale, y: ty * tileH + s.y * scale, w: s.w * scale, h: s.h * scale };
+        if (box.x < bounds.width && box.y < bounds.height) all.push({ ...box, src: s.src, key: `${tx}-${ty}-${i}` });
+      });
+  if (!avoid) return all;
+
+  const zone = {
+    x: avoid.left - bounds.left - STICKER_MARGIN,
+    y: avoid.top - bounds.top - STICKER_MARGIN,
+    w: avoid.width + STICKER_MARGIN * 2,
+    h: avoid.height + STICKER_MARGIN * 2,
+  };
+  const centre = { x: zone.x + zone.w / 2, y: zone.y + zone.h / 2 };
+  // a nudged sticker may not stick out of the field any further than it already did (no sliding under the header)
+  const inside = (b, from) =>
+    b.x >= Math.min(0, from.x) && b.y >= Math.min(0, from.y) &&
+    b.x + b.w <= Math.max(bounds.width, from.x + from.w) && b.y + b.h <= Math.max(bounds.height, from.y + from.h);
+  const kept = all.filter((s) => !boxesOverlap(s, zone));
+  for (const s of all.filter((s) => boxesOverlap(s, zone))) {
+    // push along the line from the logo's centre through the sticker's centre; if a neighbour is in the way, tilt
+    // the direction a little at a time
+    const away = Math.atan2(s.y + s.h / 2 - centre.y, s.x + s.w / 2 - centre.x);
+    let spot = null;
+    for (const tilt of [0, 0.25, -0.25, 0.5, -0.5, 0.8, -0.8]) {
+      for (let distance = 4; !spot && distance <= 400; distance += 4) {
+        const candidate = { ...s, x: s.x + Math.cos(away + tilt) * distance, y: s.y + Math.sin(away + tilt) * distance };
+        if (!boxesOverlap(candidate, zone) && inside(candidate, s) && !kept.some((k) => boxesOverlap(candidate, k, STICKER_GAP))) spot = candidate;
+      }
+      if (spot) break;
+    }
+    if (spot) kept.push(spot); // nowhere to go (very narrow screens): leave it out rather than crowd the logo
+  }
+  return kept;
+}
+
+// Each sticker field: its element, its tile width on screen and, optionally, a box (viewport coordinates) to keep clear.
+const STICKER_FIELDS = [
+  { id: "stickerField", tileWidth: STICKER_TILE_PX, avoid: logoArtworkRect },
+  // the other pages: the same pattern at 80% tile size, so the stickers sit closer together
+  { id: "analyzeStickers", tileWidth: 798 },
+  { id: "exploreStickers", tileWidth: 798 },
+  { id: "communityStickers", tileWidth: 798 },
+  { id: "loginStickers", tileWidth: 798 },
+  { id: "contributeStickers", tileWidth: 798 },
+  { id: "rewardsStickers", tileWidth: 798 },
+];
+
+function renderStickerField(spec) {
+  cancelAnimationFrame(spec.frame);
+  spec.frame = requestAnimationFrame(() => {
+    const field = $(spec.id);
+    const bounds = field.getBoundingClientRect();
+    if (!bounds.width) return; // its page is hidden
+    field.replaceChildren(...arrangeStickers(bounds, spec.tileWidth, spec.avoid?.() ?? null).map((s) => {
+      const img = new Image();
+      img.src = s.src;
+      img.alt = "";
+      img.draggable = false;
+      img.decoding = "async";
+      Object.assign(img.style, {
+        left: `${s.x}px`, top: `${s.y}px`, width: `${s.w}px`, height: `${s.h}px`,
+        // swell: 3.5–6.5 s per breath; fade: 5–9 s. Both start partway through, so no two stickers move together
+        animationDuration: `${3.5 + seeded(s.key, 1) * 3}s, ${5 + seeded(s.key, 3) * 4}s`,
+        animationDelay: `${-seeded(s.key, 2) * 6.5}s, ${-seeded(s.key, 4) * 9}s`,
+      });
+      return img;
+    }));
+  });
+}
+
+function initStickerFields() {
+  const renderAll = () => STICKER_FIELDS.forEach(renderStickerField);
+  // re-measure whenever a field changes size (including its page being shown); the landing field also once the logo
+  // has loaded and finished fading in
+  STICKER_FIELDS.forEach((spec) => new ResizeObserver(() => renderStickerField(spec)).observe($(spec.id)));
+  $("homeLogo").addEventListener("load", () => renderStickerField(STICKER_FIELDS[0]));
+  document.querySelector(".home-brandmark").addEventListener("animationend", () => renderStickerField(STICKER_FIELDS[0]));
+  window.addEventListener("resize", renderAll);
+}
+
 populateSelect("analysisLocation", [...MOCK.states, "Online"], "Anywhere in Malaysia");
 populateSelect("communityFilter", MOCK.niches.map((niche) => niche.name), "All niches");
 populateSelect("cNiche", MOCK.niches.map((niche) => niche.name));
@@ -1614,9 +2676,12 @@ renderAccountUI();
 route();
 window.addEventListener("hashchange", route);
 
-$("profiles").addEventListener("input", () => {
+$("linkedAccounts").addEventListener("change", (event) => {
+  const name = event.target.dataset.account;
+  if (!name) return;
+  if (event.target.checked) excludedAccounts.delete(name);
+  else excludedAccounts.add(name);
   showError("analysisError", "");
-  exampleMode = false;
   renderAnalyzeForm();
 });
 // Try an example: signs you in to the demo account if needed (linked accounts + two earlier sessions), then runs
@@ -1626,10 +2691,9 @@ $("fillSample").addEventListener("click", () => {
   if (!session) login("Aisyah Rahman", DEMO_EMAIL, { navigate: false });
   newSession();
   exampleMode = true;
-  $("profiles").value = MOCK.sample.profiles;
   $("job").value = MOCK.sample.job;
   readJobs();
-  runAnalysis({ profiles: MOCK.sample.profiles, job: MOCK.sample.job, resume: null, location: $("analysisLocation").value, projects: pickerKeys(), example: true });
+  runAnalysis({ profiles: profileLines().join("\n"), job: MOCK.sample.job, resume: null, location: $("analysisLocation").value, projects: pickerKeys(), example: true });
 });
 $("resume").addEventListener("change", () => pickResume($("resume").files[0]));
 $("resumeDrop").addEventListener("click", () => $("resume").click());
@@ -1647,36 +2711,56 @@ $("resumeRemove").addEventListener("click", () => {
   setResume(null);
   $("resumeDrop").focus();
 });
-$("analysisLocation").addEventListener("change", renderUpskilling);
+$("analysisLocation").addEventListener("change", renderOpportunities);
+$("gateExample").addEventListener("click", () => $("fillSample").click());
+// The repository a build journey checks: one you own on the bound platform. It is only ever read.
+document.addEventListener("change", (event) => {
+  const id = event.target.dataset?.journeyRepo;
+  if (!id) return;
+  const journey = sessionJourneys().find((entry) => entry.id === id);
+  if (!journey) return;
+  const handle = session?.linked?.[journey.platform]?.handle;
+  const host = journey.platform === "GitLab" ? "gitlab.com" : "github.com";
+  const url = profileHost(event.target.value.trim());
+  const [owner, name] = url ? url.pathname.split("/").filter(Boolean) : [];
+  if (!url || !onHost(url.hostname, host) || !name) {
+    event.target.value = journey.submissionUrl;
+    return toast(`Enter a ${journey.platform} repository link, e.g. https://${host}/${handle || "you"}/my-project`);
+  }
+  if (handle && owner.toLowerCase() !== handle.toLowerCase()) {
+    event.target.value = journey.submissionUrl;
+    return toast(`That repo belongs to @${owner}. Only repos owned by your bound account (@${handle}) can close a gap.`);
+  }
+  journey.submissionUrl = `https://${host}/${owner}/${name}`;
+  event.target.value = journey.submissionUrl;
+  toast("Repository saved for this journey.");
+});
 $("analyzeForm").addEventListener("submit", (event) => {
   event.preventDefault();
-  const lines = profileLines();
-  if (!lines.length) return showError("analysisError", "Paste at least one profile link.");
   if (!session) {
-    // Keep what was typed (the form stays as it is) and come back here after logging in.
+    // Keep the job you typed and come back here after logging in.
     authNext = "analyze";
     location.hash = "login";
-    toast("Log in to run your analysis. We kept what you typed.");
+    toast("Log in to run your analysis. We kept your target job.");
     return;
   }
-  const checks = lines.map(checkProfileLine);
-  if (checks.some((check) => check.state === "unknown")) {
-    return showError("analysisError", "Enter a supported profile URL on each line. The left panel lists the supported platforms.");
+  const checks = profileLines().map(checkProfileLine);
+  if (!checks.length) return showError("analysisError", linkedPlatforms().length ? "Include at least one linked account." : "Link an account in your profile first.");
+  if (!checks.some((check) => check.state === "ok" && check.platform?.practical)) {
+    return showError("analysisError", "Include an account that shows practical work (GitHub, GitLab, Kaggle, CTFtime or itch.io) so the deep scan has evidence to verify.");
   }
-  const unlinked = checks.find((check) => check.state === "unlinked");
-  if (unlinked) return showError("analysisError", `Link your ${unlinked.platform.name} account before analyzing it: press "Link ${unlinked.platform.name}" next to the profile.`);
-  const mismatch = checks.find((check) => check.state === "mismatch");
-  if (mismatch) return showError("analysisError", `${mismatch.line} isn't your linked ${mismatch.platform.name} account (@${mismatch.linked.handle}). You can only analyze profiles you own.`);
   if (!$("job").value.trim()) return showError("analysisError", "Add at least one target job: a posting link, its description, or the role you want.");
   if (jobsStale()) {
-    // Show the requirements and the ranked projects first, so you choose what gets evaluated.
+    // Show the requirements and the ranked work first, so you choose what gets deep-scanned.
     readJobs();
-    $("projectPicker").classList.contains("hidden") ? $("jobReqs").scrollIntoView({ block: "nearest", behavior: "smooth" }) : $("projectPicker").scrollIntoView({ block: "nearest", behavior: "smooth" });
-    if (!$("projectPicker").classList.contains("hidden")) return showError("analysisError", "We ranked your projects for these jobs. Check which ones to evaluate, then press Analyze my fit again.");
+    $("projectPicker").scrollIntoView({ block: "nearest", behavior: "smooth" });
+    if (!$("projectPicker").classList.contains("hidden")) return showError("analysisError", "We ranked your past work for this job. Check what to deep-scan, then press Deep scan for gaps again.");
   }
   const projects = pickerKeys();
-  if (projects && !projects.length) return showError("analysisError", "Pick at least one project to evaluate.");
-  runAnalysis({ profiles: $("profiles").value, job: $("job").value, resume: resumeFile, location: $("analysisLocation").value, projects, example: exampleMode });
+  if (projects && !projects.length) return showError("analysisError", "Pick at least one piece of work to deep-scan.");
+  const secrets = secretNames("scan");
+  runAnalysis({ profiles: profileLines().join("\n"), job: $("job").value, resume: resumeFile, location: $("analysisLocation").value, projects, example: exampleMode })
+    .then(() => secrets.length && toast(`Deep scan used ${secrets.join(", ")} in its sandbox. Nothing was saved.`));
 });
 
 $("communityFilter").addEventListener("change", renderExplore);
@@ -1831,10 +2915,27 @@ $("accountForm").addEventListener("submit", (event) => {
 });
 $("logoutBtn").addEventListener("click", logout);
 
+// Enter in a secret field adds it (instead of submitting the analysis form)
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || !event.target.closest?.(".secret-add input")) return;
+  event.preventDefault();
+  addSecret(event.target.closest("[data-secret-scope]"));
+});
+
 document.addEventListener("click", async (event) => {
   const button = event.target.closest("button");
   if (button?.hasAttribute("data-close") || event.target === activeModal) return closeModal();
   if (!button) return;
+  const secretBox = button.closest("[data-secret-scope]");
+  if (secretBox) {
+    if (button.hasAttribute("data-secret-add")) return addSecret(secretBox);
+    if (button.dataset.secretRemove) return removeSecret(secretBox, button.dataset.secretRemove);
+    if (button.dataset.secretSuggest) {
+      secretBox.querySelector(".secret-name").value = button.dataset.secretSuggest;
+      secretBox.querySelector(".secret-value").focus();
+      return;
+    }
+  }
   if (button.dataset.session) {
     loadSession(button.dataset.session);
     if (location.hash !== "#analyze") location.hash = "analyze";
@@ -1842,6 +2943,18 @@ document.addEventListener("click", async (event) => {
   }
   if (button.dataset.linkPlatform) return startLink(button.dataset.linkPlatform, button.dataset.linkHandle || "");
   if (button.dataset.unlink && session) return unlinkPlatform(button.dataset.unlink);
+  if (button.dataset.startJourney) return startJourney(button.dataset.startJourney);
+  if (button.dataset.plan) return showPlanDetail(button.dataset.plan);
+  if (button.dataset.journey) return openJourney(button.dataset.journey);
+  if (button.hasAttribute("data-clamp-toggle")) {
+    const more = button.closest(".clamp-row").previousElementSibling;
+    more.hidden = !more.hidden;
+    button.textContent = more.hidden ? button.dataset.more : "Show less";
+    return;
+  }
+  if (button.dataset.checkin) return runCheckIn(button.dataset.checkin);
+  if (button.dataset.provision) return downloadProvisioningScript(button.dataset.provision);
+  if (button.dataset.cancelJourney) return cancelJourney(button.dataset.cancelJourney);
   const { sub, project, resource, job, community, niche, review, reward, share, copy } = button.dataset;
   if (button.dataset.contribFilter) {
     contribFilter = button.dataset.contribFilter;
@@ -1930,3 +3043,4 @@ document.addEventListener("keydown", (event) => {
     }
   }
 });
+initStickerFields();
