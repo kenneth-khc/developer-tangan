@@ -61,6 +61,7 @@ from app.db import Database
 from app.llm.client import LLM
 from app.pipeline.pipeline import Pipeline
 from app.seed.seed import seed
+from app.auth import router as auth_router
 from app.web import router as web_router
 
 API_VERSION = "1"
@@ -140,11 +141,14 @@ async def lifespan(app: FastAPI):
         app.state.services, app.state.settings, app.state.db, app.state.llm = services, settings, db, llm
         app.state.pipeline = Pipeline(db, settings, llm, client, services)
         app.state.tasks = set()
+        # the Explore map's background refreshes (/api/market, /api/supply)
+        app.state.client, app.state.market_task, app.state.supply_task = client, None, None
         try:
             yield
         finally:
-            for task in app.state.tasks:
-                task.cancel()
+            for task in [*app.state.tasks, app.state.market_task, app.state.supply_task]:
+                if task:
+                    task.cancel()
             db.close()
 
 
@@ -567,6 +571,7 @@ async def job_parse(job: JobIn, services: Annotated[Services, Depends(get_servic
 
 app.include_router(v1)
 app.include_router(web_router)
+app.include_router(auth_router)
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 

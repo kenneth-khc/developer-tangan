@@ -32,6 +32,12 @@ class Settings(BaseSettings):
     job_cache_hours: float = 24.0
     data_source: Literal["demo", "live"] | None = None
 
+    # Explore map: live demand (SerpAPI, MARKET_PAGES_PER_NICHE x 6 niches searches per refresh) and talent supply
+    # (GitHub developer counts + OpenDOSM workforce), each refreshed in the background at most every *_REFRESH_DAYS
+    market_pages_per_niche: int = 2
+    market_refresh_days: float = 7.0
+    supply_refresh_days: float = 7.0
+
     # Kaggle official API: either the newer single token or the legacy username + key pair
     kaggle_api_token: str | None = None
     kaggle_username: str | None = None
@@ -43,6 +49,7 @@ class Settings(BaseSettings):
     # Temporary store
     db_path: Path = BACKEND_DIR / "data" / "developer_tangan.db"
     session_ttl_hours: float = 6.0
+    auth_token_hours: float = 168.0  # login tokens (app/auth.py); a restart that wipes the database ends them sooner
 
     # Scraping
     http_timeout: float = 20.0
