@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>DeveloperTangan — See yourself the way employers do</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    color-scheme: dark;
+    --ink:#201C3B; --ink-2:#2A2650;
+    --coral:#FF5C77; --coral-deep:#E6436A;
+    --teal:#17CDB8; --teal-deep:#0FA695;
+    --sun:#FFC24B; --fog:#9492AC;
+    --paper:#F4F3FA; --cloud:#E6E4F2;
+    --peach-a:#FFE7C4; --peach-b:#FFD39A;
+    --display:"Bricolage Grotesque", system-ui, sans-serif;
+    --body:"Instrument Sans", system-ui, sans-serif;
+    box-sizing:border-box;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{font-family:var(--body);background:var(--ink);color:var(--paper);overflow:hidden;-webkit-font-smoothing:antialiased}
+  body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:60;background:var(--ink)}
+  .stage{position:fixed;inset:0;overflow:hidden}
+
+  .slide{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    padding:clamp(20px,5vw,72px);opacity:0;visibility:hidden;z-index:1;transition:opacity .5s ease;text-align:center}
+  .slide.leaving{opacity:1;visibility:visible;z-index:2}   /* stays fully opaque underneath while the new slide fades in on top */
+  .slide.is-active{opacity:1;visibility:visible;z-index:3}
+  .slide .wrap{width:100%;max-width:1040px;display:flex;flex-direction:column;align-items:center;gap:clamp(14px,2.4vh,30px)}
+  /* slides that share the stage with the persistent cast push their text into the lower band */
+  .slide.withchar{justify-content:flex-end}
+  .slide.withchar .wrap{padding-bottom:clamp(36px,9vh,96px)}
+
+  .bg-peach{background:radial-gradient(120% 120% at 50% 15%,var(--peach-a),var(--peach-b));color:var(--ink)}
+  .bg-fog{background:linear-gradient(160deg,#3A3656,#262242 70%);color:var(--paper)}
+  .bg-ink{background:radial-gradient(130% 110% at 50% 40%,#2A2650,#1A1734);color:var(--paper)}
+  .bg-clarity{background:linear-gradient(170deg,#FBFAFF,#ECEAF7);color:var(--ink)}
+
+  .eyebrow{font-weight:600;font-size:clamp(.78rem,1.5vw,.95rem);opacity:.72}
+  .q{font-family:var(--display);font-weight:700;line-height:1.04;font-size:clamp(1.9rem,5.4vw,3.6rem);letter-spacing:-.02em;max-width:18ch}
+  .big{font-family:var(--display);font-weight:800;line-height:.98;font-size:clamp(2.6rem,8vw,5.4rem);letter-spacing:-.03em}
+  .lede{font-size:clamp(1rem,2.3vw,1.35rem);line-height:1.5;max-width:42ch;opacity:.92}
+  .small{font-size:clamp(.8rem,1.6vw,.95rem);opacity:.66;max-width:46ch;line-height:1.45}
+  .accent{color:var(--teal)} .coral{color:var(--coral)}
+
+  /* ---------- PERSISTENT CAST LAYER ---------- */
+  .cast{position:fixed;inset:0;z-index:5;pointer-events:none}
+  .char{position:absolute;left:50%;top:0;width:clamp(96px,15vw,150px);
+    transform:translate(-50%,30vh);opacity:0;
+    transition:transform .7s cubic-bezier(.22,.9,.3,1), opacity .5s ease;
+    will-change:transform,opacity}
+  .char svg{width:100%;height:auto;overflow:visible;display:block}
+  .eye{fill:#201C3B}
+  .mouth{fill:none;stroke:#201C3B;stroke-width:4;stroke-linecap:round;transition:opacity .3s}
+  .m-open,.m-worried{opacity:0}
+  .c-coral .av-body,.c-coral .av-head{fill:var(--coral)}
+  .c-teal .av-body,.c-teal .av-head{fill:var(--teal)}
+  .arm{fill:none;stroke:var(--coral);stroke-width:9;stroke-linecap:round}
+
+  /* poses */
+  .pose-laugh .m-smile{opacity:0}.pose-laugh .m-open{opacity:1}
+  .pose-worried .m-smile{opacity:0}.pose-worried .m-worried{opacity:1}
+  .timmy.pose-tickle .arm-reach{animation:reach 1s ease-in-out infinite alternate}
+  .jimmy.pose-tickle{animation:wiggle .18s ease-in-out infinite}
+  .pose-laugh{animation:bounce .5s ease-in-out infinite alternate}
+  @keyframes reach{from{transform:translateX(0) rotate(0)}to{transform:translateX(9px) rotate(-8deg)}}
+  @keyframes wiggle{0%{transform:translate(-50%,var(--cy)) rotate(-2.5deg)}100%{transform:translate(-50%,var(--cy)) rotate(2.5deg)}}
+  @keyframes bounce{from{}to{margin-top:-10px}}
+
+  /* speech + emotion bubbles (children of a char) */
+  .bubble{position:absolute;font-family:var(--display);font-weight:700;opacity:0}
+  .haha{color:var(--ink);font-size:clamp(.8rem,1.8vw,1rem)}
+  .jimmy.pose-tickle .haha,.jimmy.pose-laugh .haha{animation:floatUp 1.5s ease-out infinite}
+  .haha.h2{animation-delay:.5s}.haha.h3{animation-delay:1s}
+  @keyframes floatUp{0%{opacity:0;transform:translateY(8px) scale(.7)}20%{opacity:.95}100%{opacity:0;transform:translateY(-44px) scale(1.1)}}
+  .think-bubble{top:-14%;left:58%;background:#fff;color:var(--ink);padding:7px 12px;border-radius:14px;
+    font-size:clamp(.8rem,1.7vw,1rem);box-shadow:0 8px 20px rgba(0,0,0,.18);transform:scale(.7);transition:opacity .4s,transform .4s}
+  .think-bubble::after{content:"";position:absolute;left:-6px;bottom:8px;width:10px;height:10px;background:#fff;border-radius:2px;transform:rotate(45deg)}
+  .jimmy.pose-think .think-bubble{opacity:1;transform:scale(1)}
+  .sweat{top:18%;right:4%;width:12px;height:16px;background:#5fd1ff;border-radius:60% 60% 60% 60%/70% 70% 40% 40%;
+    transform:rotate(12deg) scale(.4);transition:opacity .3s,transform .3s}
+  .jimmy.pose-worried .sweat{opacity:.9;transform:rotate(12deg) scale(1)}
+
+  /* ---------- SLIDE CONTENT WIDGETS ---------- */
+  .quiz{display:flex;flex-direction:column;gap:14px;width:100%;max-width:560px}
+  .opt{display:flex;align-items:center;gap:14px;text-align:left;font-weight:600;font-size:clamp(1rem,2.2vw,1.2rem);
+    padding:clamp(14px,2.4vh,20px) clamp(16px,3vw,26px);border-radius:16px;border:2px solid currentColor;
+    background:rgba(255,255,255,.35);color:inherit;cursor:pointer;width:100%;
+    transition:transform .15s,background .2s,border-color .2s,box-shadow .2s}
+  .bg-fog .opt,.bg-ink .opt{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.28)}
+  .opt:hover{transform:translateY(-2px)} .opt:focus-visible{outline:3px solid var(--teal);outline-offset:3px}
+  .opt .key{flex:none;width:34px;height:34px;border-radius:9px;display:grid;place-items:center;font-family:var(--display);font-weight:700;background:currentColor}
+  .opt .key span{color:var(--peach-a)} .bg-fog .opt .key span,.bg-ink .opt .key span{color:var(--ink)}
+  .opt.correct{background:var(--teal);border-color:var(--teal);color:#06302B;box-shadow:0 10px 30px rgba(23,205,184,.4);transform:translateY(-2px)}
+  .opt.correct .key{background:#06302B}.opt.correct .key span{color:var(--teal)}
+  .opt.dud{animation:flicker .5s 2}
+  @keyframes flicker{0%,100%{opacity:1}50%{opacity:.35}}
+  .verdict{min-height:1.4em;font-weight:600;font-size:clamp(.95rem,2vw,1.15rem);opacity:0;transition:opacity .4s}
+  .verdict.show{opacity:1}
+
+  .orbit{position:relative;width:min(92vw,560px);height:clamp(230px,42vh,340px);display:grid;place-items:center}
+  .orbit .center{font-family:var(--display);font-weight:700;font-size:clamp(1rem,2.6vw,1.3rem);background:var(--teal);color:#06302B;padding:14px 20px;border-radius:999px;z-index:3;box-shadow:0 10px 30px rgba(0,0,0,.3)}
+  .chip{position:absolute;font-size:clamp(.72rem,1.6vw,.9rem);font-weight:600;padding:7px 13px;border-radius:999px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2);white-space:nowrap;opacity:0}
+  .is-active .chip{animation:pop .5s ease forwards}
+  @keyframes pop{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:scale(1)}}
+
+  .rows{display:flex;flex-direction:column;gap:10px;width:100%;max-width:620px;text-align:left}
+  .row{display:flex;align-items:center;gap:14px;padding:13px 18px;border-radius:14px;background:rgba(32,28,59,.05);border:1px solid rgba(32,28,59,.1);opacity:0;transform:translateX(-12px)}
+  .bg-ink .row{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.1)}
+  .is-active .row{animation:rowIn .5s ease forwards}
+  .is-active .row:nth-child(2){animation-delay:.15s}.is-active .row:nth-child(3){animation-delay:.3s}
+  .is-active .row:nth-child(4){animation-delay:.45s}.is-active .row:nth-child(5){animation-delay:.6s}
+  @keyframes rowIn{to{opacity:1;transform:translateX(0)}}
+  .row .tag{flex:none;width:26px;height:26px;border-radius:8px;display:grid;place-items:center;font-weight:700;font-family:var(--display)}
+  .tag.ok{background:var(--teal);color:#06302B}.tag.mid{background:var(--sun);color:#4A3200}.tag.no{background:var(--coral);color:#fff}
+  .row .req{font-weight:600;flex:1}.row .ev{font-size:.82rem;opacity:.6}
+  .row.gap-glow{box-shadow:0 0 0 2px var(--coral);animation:rowIn .5s ease forwards, glow 1.4s ease-in-out .7s infinite alternate}
+  @keyframes glow{to{box-shadow:0 0 22px rgba(255,92,119,.55),0 0 0 2px var(--coral)}}
+
+  .cards{display:flex;gap:16px;flex-wrap:wrap;justify-content:center;width:100%}
+  .card{flex:1 1 200px;max-width:260px;background:#fff;border-radius:18px;padding:22px;text-align:left;box-shadow:0 14px 34px rgba(32,28,59,.12);opacity:0;transform:translateY(16px)}
+  .is-active .card{animation:cardIn .55s ease forwards}
+  .is-active .card:nth-child(2){animation-delay:.14s}.is-active .card:nth-child(3){animation-delay:.28s}
+  @keyframes cardIn{to{opacity:1;transform:translateY(0)}}
+  .card .ico{font-size:1.7rem}
+  .card h4{font-family:var(--display);font-weight:700;margin:8px 0 6px;color:var(--ink);font-size:1.1rem}
+  .card p{color:#5a5670;font-size:.9rem;line-height:1.45}
+
+  .mapbox{width:min(92vw,720px);height:clamp(230px,44vh,380px);border-radius:20px;position:relative;overflow:hidden;background:linear-gradient(170deg,#241F46,#17132E);border:1px solid rgba(255,255,255,.1);display:grid;place-items:center}
+  .bars{display:flex;align-items:flex-end;gap:clamp(6px,1.6vw,14px);height:70%}
+  .bar{width:clamp(16px,3.4vw,30px);border-radius:7px 7px 0 0;background:linear-gradient(var(--teal),var(--teal-deep));transform-origin:bottom;transform:scaleY(.2);opacity:.9}
+  .is-active .bar{animation:grow 1s cubic-bezier(.2,.9,.3,1) forwards}
+  @keyframes grow{to{transform:scaleY(1)}}
+  .bar.p{background:linear-gradient(var(--coral),var(--coral-deep))}.bar.s{background:linear-gradient(var(--sun),#E89A1C)}
+  .maplabel{position:absolute;bottom:14px;left:0;right:0;font-size:.82rem;opacity:.75}
+  .slot-note{position:absolute;top:12px;left:12px;font-size:.7rem;background:rgba(255,92,119,.18);border:1px dashed var(--coral);color:#ffd4dc;padding:5px 10px;border-radius:8px}
+
+  .loop{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center;max-width:760px}
+  .node{background:rgba(32,28,59,.05);border:1px solid rgba(32,28,59,.12);border-radius:12px;padding:11px 15px;font-weight:600;font-size:clamp(.8rem,1.8vw,.98rem);opacity:0}
+  .is-active .node{animation:pop .4s ease forwards}
+  .is-active .node:nth-child(2){animation-delay:.12s}.is-active .node:nth-child(3){animation-delay:.24s}
+  .is-active .node:nth-child(4){animation-delay:.36s}.is-active .node:nth-child(5){animation-delay:.48s}
+  .is-active .node:nth-child(6){animation-delay:.6s}.is-active .node:nth-child(7){animation-delay:.72s}
+  .arrow{opacity:.4;font-size:1.1rem}
+
+  .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:clamp(14px,3vw,30px);width:100%;max-width:760px}
+  .stat .n{font-family:var(--display);font-weight:800;font-size:clamp(2rem,6.5vw,3.4rem);line-height:1;color:var(--teal)}
+  .stat .l{font-size:clamp(.82rem,1.7vw,1rem);opacity:.78;margin-top:8px;line-height:1.35}
+
+  .brand{display:inline-flex;align-items:center;gap:12px}
+  .lens{width:clamp(44px,8vw,64px);height:clamp(44px,8vw,64px);border-radius:50%;background:radial-gradient(circle at 38% 34%,#7defdf,var(--teal) 42%,var(--teal-deep));box-shadow:0 0 40px rgba(23,205,184,.5),inset 0 0 0 4px rgba(255,255,255,.25);position:relative}
+  .lens::after{content:"";position:absolute;inset:30%;border-radius:50%;background:rgba(10,30,28,.55)}
+  .brandname{font-family:var(--display);font-weight:800;font-size:clamp(1.5rem,4.4vw,2.6rem);letter-spacing:-.02em}
+
+  .chrome{position:fixed;left:0;right:0;bottom:0;z-index:50;display:flex;align-items:center;justify-content:center;gap:14px;padding:14px 18px calc(14px + env(safe-area-inset-bottom,0px));pointer-events:none}
+  .dots{display:flex;gap:7px;pointer-events:auto}
+  .dot{width:8px;height:8px;border-radius:50%;background:currentColor;opacity:.3;cursor:pointer;border:none;transition:opacity .2s,transform .2s}
+  .dot.on{opacity:1;transform:scale(1.35)}
+  .nav{position:fixed;top:0;bottom:0;width:16vw;max-width:120px;z-index:40;border:none;background:transparent;cursor:pointer;color:inherit}
+  .nav:focus-visible{outline:2px solid var(--teal);outline-offset:-6px}
+  .nav.prev{left:0}.nav.next{right:0}
+  .count{position:fixed;top:calc(14px + env(safe-area-inset-top,0px));right:16px;z-index:50;font-size:.8rem;opacity:.5;font-variant-numeric:tabular-nums}
+  .minibrand{position:fixed;top:calc(12px + env(safe-area-inset-top,0px));left:16px;z-index:50;display:flex;align-items:center;gap:8px;font-family:var(--display);font-weight:700;font-size:.9rem;opacity:0;transition:opacity .5s}
+  .minibrand.show{opacity:.85}
+  .minilens{width:18px;height:18px;border-radius:50%;background:radial-gradient(circle at 38% 34%,#7defdf,var(--teal) 45%,var(--teal-deep))}
+  .hint{position:fixed;bottom:48px;left:0;right:0;text-align:center;font-size:.72rem;opacity:.4;z-index:50;pointer-events:none;transition:opacity .4s}
+
+  @media (prefers-reduced-motion: reduce){
+    .timmy.pose-tickle .arm-reach,.jimmy.pose-tickle,.pose-laugh,.haha,.bar,.row,.card,.node,.chip{animation:none!important}
+    .bar{transform:scaleY(1)!important}.row,.card,.node,.chip{opacity:1!important;transform:none!important}
+  }
+  @media (max-width:560px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<!-- persistent cast: these two nodes live across slides and move/change pose -->
+<div class="cast" id="cast">
+  <div class="char timmy c-coral" id="timmy">
+    <svg class="avatar" viewBox="0 0 150 150" xmlns="http://www.w3.org/2000/svg">
+      <path class="arm arm-reach" d="M104 100 q34 -6 44 8"/>
+      <ellipse class="av-body" cx="66" cy="104" rx="42" ry="44"/>
+      <circle class="av-head" cx="66" cy="52" r="33"/>
+      <circle class="eye" cx="55" cy="50" r="4.4"/><circle class="eye" cx="77" cy="50" r="4.4"/>
+      <path class="mouth m-smile" d="M54 66 Q66 78 78 66"/>
+      <path class="mouth m-open" d="M56 63 Q66 86 76 63 Z" style="fill:#201C3B;stroke:none"/>
+    </svg>
+  </div>
+  <div class="char jimmy c-teal" id="jimmy">
+    <div class="bubble haha h1" style="left:-8%;top:2%">ha!</div>
+    <div class="bubble haha h2" style="left:62%;top:8%">hehe</div>
+    <div class="bubble haha h3" style="left:20%;top:-6%">ha</div>
+    <div class="bubble think-bubble">A? …or B?</div>
+    <div class="bubble sweat"></div>
+    <svg class="avatar" viewBox="0 0 132 150" xmlns="http://www.w3.org/2000/svg">
+      <ellipse class="av-body" cx="62" cy="104" rx="42" ry="44"/>
+      <circle class="av-head" cx="62" cy="52" r="33"/>
+      <circle class="eye" cx="51" cy="50" r="4.4"/><circle class="eye" cx="73" cy="50" r="4.4"/>
+      <path class="mouth m-smile" d="M50 66 Q62 78 74 66"/>
+      <path class="mouth m-open" d="M52 63 Q62 86 72 63 Z" style="fill:#201C3B;stroke:none"/>
+      <path class="mouth m-worried" d="M50 73 Q62 63 74 73"/>
+    </svg>
+  </div>
+</div>
+
+<div class="stage" id="stage">
+
+  <!-- 1 — TICKLE -->
+  <section class="slide bg-peach withchar is-active">
+    <div class="wrap">
+      <p class="eyebrow">A quick question to warm up</p>
+      <h1 class="q">Timmy tickles Jimmy.<br>What does Jimmy do?</h1>
+    </div>
+  </section>
+
+  <!-- 2 — QUIZ 1 (same Jimmy, now thinking) -->
+  <section class="slide bg-peach withchar">
+    <div class="wrap">
+      <div class="quiz" data-quiz="warm">
+        <button class="opt" data-correct="1"><span class="key"><span>A</span></span> Tickle Timmy right back</button>
+        <button class="opt" data-correct="0"><span class="key"><span>B</span></span> Bottle it up and keep it in</button>
+      </div>
+      <p class="verdict" data-verdict></p>
+    </div>
+  </section>
+
+  <!-- 3 — PAYOFF (both laughing) -->
+  <section class="slide bg-peach withchar">
+    <div class="wrap">
+      <h2 class="big" style="color:var(--ink)">Easy, right?</h2>
+      <p class="lede" style="color:var(--ink)">You knew the answer in a second — because you <strong>got feedback.</strong> A tickle is a signal. You respond.</p>
+      <p class="q coral" style="font-size:clamp(1.3rem,3.4vw,2rem)">Now here's a harder one.</p>
+    </div>
+  </section>
+
+  <!-- 4 — CRUEL QUIZ (same character becomes Aiman, worried) -->
+  <section class="slide bg-fog withchar">
+    <div class="wrap">
+      <p class="eyebrow">Meet Aiman. Final-year CS. 5 projects, 3 courses, 2 hackathons.</p>
+      <h2 class="q" style="font-size:clamp(1.3rem,3.6vw,2.1rem)">He's staring at his dream job post. Is he ready?</h2>
+      <div class="quiz" data-quiz="cruel">
+        <button class="opt" data-dud="1"><span class="key"><span>A</span></span> Yes — you're good enough</button>
+        <button class="opt" data-dud="1"><span class="key"><span>B</span></span> No — keep grinding</button>
+      </div>
+      <p class="verdict" data-verdict></p>
+    </div>
+  </section>
+
+  <!-- 5 — FRAGMENTATION -->
+  <section class="slide bg-fog">
+    <div class="wrap">
+      <p class="eyebrow coral">Problem 1 — Fragmentation</p>
+      <div class="orbit">
+        <div class="center">Aiman wants to learn AI</div>
+        <span class="chip" style="top:4%;left:10%">Meetup</span>
+        <span class="chip" style="top:0;right:14%">Luma</span>
+        <span class="chip" style="top:28%;left:0">Telegram</span>
+        <span class="chip" style="top:24%;right:0">Discord</span>
+        <span class="chip" style="bottom:26%;left:6%">WhatsApp</span>
+        <span class="chip" style="bottom:30%;right:4%">Facebook</span>
+        <span class="chip" style="bottom:2%;left:22%">roadmap.sh</span>
+        <span class="chip" style="bottom:0;right:20%">Peatix</span>
+        <span class="chip" style="top:50%;left:-4%">LinkedIn</span>
+      </div>
+      <p class="lede">The help exists — but it's scattered across <strong>25+ communities</strong> and a dozen platforms. No single place to see what fits your niche and your goal.</p>
+    </div>
+  </section>
+
+  <!-- 6 — STAT PUNCH -->
+  <section class="slide bg-ink">
+    <div class="wrap">
+      <p class="eyebrow coral">Problems 2 &amp; 3 — No niche, no feedback</p>
+      <h2 class="big"><span class="accent">1 in 3</span> fresh grads</h2>
+      <p class="lede">start in jobs that don't match their field — the cost of never locking onto a niche.</p>
+      <h2 class="big" style="margin-top:12px"><span class="countup accent" data-count="66" data-suffix="%">0%</span> of under-25 grads</h2>
+      <p class="lede">are underemployed: working below what their degree should unlock.</p>
+    </div>
+  </section>
+
+  <!-- 7 — ASYMMETRY -->
+  <section class="slide bg-fog">
+    <div class="wrap">
+      <p class="eyebrow">The real problem</p>
+      <h2 class="q" style="max-width:24ch">Employers already see Aiman clearly — through his verified work, with tools like SeekOut &amp; AmazingHiring.</h2>
+      <p class="big accent" style="font-size:clamp(1.8rem,5.2vw,3.2rem);max-width:20ch">He's the only one who can't see himself the same way.</p>
+    </div>
+  </section>
+
+  <!-- 8 — REVEAL -->
+  <section class="slide bg-ink">
+    <div class="wrap">
+      <div class="brand"><span class="lens"></span><span class="brandname">DeveloperTangan</span></div>
+      <p class="q accent" style="font-size:clamp(1.6rem,4.6vw,2.8rem)">See yourself the way employers do.</p>
+      <p class="small">We read your <em>verified</em> work — GitHub, Kaggle, picoCTF, itch.io — and map it against the job you want. No account. No resume of claims.</p>
+    </div>
+  </section>
+
+  <!-- 9 — EVIDENCE MAPPING -->
+  <section class="slide bg-clarity">
+    <div class="wrap">
+      <p class="eyebrow coral">Step 1 — See the gap, with receipts</p>
+      <h2 class="q" style="font-size:clamp(1.4rem,3.6vw,2.2rem);color:var(--ink)">Your work, mapped to <span class="accent">this job's</span> requirements</h2>
+      <div class="rows">
+        <div class="row"><span class="tag ok">✓</span><span class="req">React</span><span class="ev">3 repos · direct evidence</span></div>
+        <div class="row"><span class="tag ok">✓</span><span class="req">Python / ML</span><span class="ev">Kaggle notebooks · direct</span></div>
+        <div class="row"><span class="tag mid">~</span><span class="req">Docker</span><span class="ev">1 repo · thin</span></div>
+        <div class="row gap-glow"><span class="tag no">✗</span><span class="req">Kubernetes</span><span class="ev">no evidence — this is your gap</span></div>
+        <div class="row gap-glow"><span class="tag no">✗</span><span class="req">Model serving / MLOps</span><span class="ev">no evidence — this is your gap</span></div>
+      </div>
+      <p class="small" style="color:#5a5670">Every match links to the exact repo or notebook. Receipts, not a score.</p>
+    </div>
+  </section>
+
+  <!-- 10 — FILL THE GAP -->
+  <section class="slide bg-clarity">
+    <div class="wrap">
+      <p class="eyebrow coral">Step 2 — Fill the gap</p>
+      <h2 class="q" style="font-size:clamp(1.4rem,3.6vw,2.2rem);color:var(--ink)">We don't just name it. We close it.</h2>
+      <div class="cards">
+        <div class="card"><div class="ico">🛠️</div><h4>A targeted project</h4><p>Deploy your existing ML model behind a monitored API — built to prove the exact MLOps gap this job wants.</p></div>
+        <div class="card"><div class="ico">📚</div><h4>The right course</h4><p>A focused Kubernetes path — not "learn everything," just what this role needs.</p></div>
+        <div class="card"><div class="ico">📍</div><h4>A local event</h4><p>AWS User Group KL runs a hands-on K8s night this month. Go learn it with people.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 11 — 3D MAP -->
+  <section class="slide bg-ink">
+    <div class="wrap">
+      <p class="eyebrow coral">Step 3 — Aim where it pays off</p>
+      <h2 class="q" style="font-size:clamp(1.4rem,3.6vw,2.2rem)">Where your niche is actually hiring</h2>
+      <div class="mapbox">
+        <div class="slot-note">▶ embed live 3D map capture here</div>
+        <div class="bars">
+          <div class="bar" style="height:40%"></div><div class="bar" style="height:95%"></div>
+          <div class="bar" style="height:70%"></div><div class="bar p" style="height:55%"></div>
+          <div class="bar" style="height:85%"></div><div class="bar s" style="height:45%"></div>
+          <div class="bar" style="height:60%"></div><div class="bar p" style="height:50%"></div>
+        </div>
+        <p class="maplabel">Scrub AI → semiconductor → data-centre and the peaks move: <strong>KL → Penang → Johor</strong></p>
+      </div>
+      <p class="small">Each tech niche has a different centre of gravity. We show you yours.</p>
+    </div>
+  </section>
+
+  <!-- 12 — FLYWHEEL -->
+  <section class="slide bg-clarity">
+    <div class="wrap">
+      <p class="eyebrow coral">Why it keeps working</p>
+      <h2 class="q" style="font-size:clamp(1.4rem,3.6vw,2.2rem);color:var(--ink)">A loop that feeds itself</h2>
+      <div class="loop">
+        <span class="node">Contributor reports an event</span><span class="arrow">→</span>
+        <span class="node">AI verifies &amp; tags it</span><span class="arrow">→</span>
+        <span class="node">Appears in your feed</span><span class="arrow">→</span>
+        <span class="node">You attend</span><span class="arrow">→</span>
+        <span class="node">Build verified evidence</span><span class="arrow">→</span>
+        <span class="node">Close the gap</span><span class="arrow">↻</span>
+        <span class="node">Earn a voucher + badge</span>
+      </div>
+      <p class="small" style="color:#5a5670">Local businesses fund the vouchers. The community keeps the data fresh — so we're never scraping alone.</p>
+    </div>
+  </section>
+
+  <!-- 13 — IMPACT -->
+  <section class="slide bg-ink">
+    <div class="wrap">
+      <p class="eyebrow coral">The impact</p>
+      <div class="grid">
+        <div class="stat"><div class="n"><span class="countup" data-count="70000" data-suffix="+">0</span></div><div class="l">STEM grads enter the market each year — tech a major share</div></div>
+        <div class="stat"><div class="n">1 in 3</div><div class="l">fresh grads start in jobs that don't match their field</div></div>
+        <div class="stat"><div class="n"><span class="countup" data-count="70" data-suffix="%">0%</span></div><div class="l">of new job openings need digital skills only 30% of the workforce has</div></div>
+        <div class="stat"><div class="n"><span class="countup" data-count="25" data-suffix="+">0</span></div><div class="l">scattered communities — collapsed into one personalized feed</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 14 — CLOSE / CALLBACK -->
+  <section class="slide bg-ink">
+    <div class="wrap">
+      <h2 class="q" style="font-size:clamp(1.5rem,4vw,2.4rem)">Can you see yourself the way employers do?</h2>
+      <div class="quiz" data-quiz="close" style="max-width:480px">
+        <button class="opt" data-correct="1" style="border-color:var(--teal)"><span class="key" style="background:var(--teal)"><span style="color:var(--ink)">A</span></span> Yes — with DeveloperTangan</button>
+      </div>
+      <div class="brand" style="margin-top:14px"><span class="lens"></span><span class="brandname">DeveloperTangan</span></div>
+      <p class="lede accent" style="font-weight:600">A hand up into tech.</p>
+    </div>
+  </section>
+
+</div>
+
+<button class="nav prev" id="prev" aria-label="Previous slide"></button>
+<button class="nav next" id="next" aria-label="Next slide"></button>
+<div class="count"><span id="cur">1</span> / 14</div>
+<div class="minibrand" id="minibrand"><span class="minilens"></span>DeveloperTangan</div>
+<div class="chrome"><div class="dots" id="dots"></div></div>
+<p class="hint" id="hint">← → or tap sides to move · tap A/B to answer</p>
+
+<script>
+(function(){
+  "use strict";
+  var slides=[].slice.call(document.querySelectorAll(".slide"));
+  var total=slides.length, idx=0;
+  var cur=document.getElementById("cur"), dotsWrap=document.getElementById("dots");
+  var mini=document.getElementById("minibrand"), hint=document.getElementById("hint");
+  var timmy=document.getElementById("timmy"), jimmy=document.getElementById("jimmy");
+  var reduce=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // ---- persistent cast choreography: one object per character, repositioned per slide ----
+  // t/j = {x(vw offset from centre), y(vh from top), s(scale), o(opacity), p(pose)}
+  var CAST={
+    0:{t:{x:-18,y:30,s:1,o:1,p:"tickle"}, j:{x:9,y:30,s:1,o:1,p:"tickle"}},   // tickle
+    1:{t:{x:-80,y:18,s:.9,o:0,p:"tickle"}, j:{x:0,y:16,s:1.05,o:1,p:"think"}},// Jimmy thinks, Timmy steps out
+    2:{t:{x:-18,y:30,s:1,o:1,p:"laugh"}, j:{x:9,y:30,s:1,o:1,p:"laugh"}},     // both laugh
+    3:{t:{x:-80,y:18,s:.9,o:0,p:"tickle"}, j:{x:0,y:15,s:.92,o:1,p:"worried"}}// Jimmy -> Aiman, worried
+  };
+  function applyChar(el,st,fallbackPose){
+    el.style.setProperty("--cy", st.y+"vh");
+    el.style.transform="translate(calc(-50% + "+st.x+"vw), "+st.y+"vh) scale("+st.s+")";
+    el.style.opacity=st.o;
+    el.className=el.className.replace(/\bpose-\w+/g,"").trim();
+    el.classList.add("pose-"+(st.p||fallbackPose));
+  }
+  function applyCast(i){
+    var c=CAST[i];
+    if(c){ applyChar(timmy,c.t); applyChar(jimmy,c.j); }
+    else { // retire the cast after the tickle act
+      timmy.style.opacity=0; jimmy.style.opacity=0;
+      timmy.style.transform="translate(calc(-50% - 80vw),12vh) scale(.6)";
+      jimmy.style.transform="translate(calc(-50% + 80vw),12vh) scale(.6)";
+    }
+  }
+
+  slides.forEach(function(_,i){
+    var b=document.createElement("button");
+    b.className="dot"+(i===0?" on":""); b.setAttribute("aria-label","Go to slide "+(i+1));
+    b.addEventListener("click",function(){go(i);}); dotsWrap.appendChild(b);
+  });
+  var dots=[].slice.call(dotsWrap.children);
+
+  function ding(){
+    try{var AC=window.AudioContext||window.webkitAudioContext; if(!AC)return;
+      var c=new AC(),o=c.createOscillator(),g=c.createGain();
+      o.connect(g);g.connect(c.destination);o.type="sine";
+      o.frequency.setValueAtTime(880,c.currentTime);
+      o.frequency.exponentialRampToValueAtTime(1320,c.currentTime+0.12);
+      g.gain.setValueAtTime(0.0001,c.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.28,c.currentTime+0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001,c.currentTime+0.4);
+      o.start();o.stop(c.currentTime+0.42);}catch(e){}
+  }
+  function animateCounts(slide){
+    slide.querySelectorAll(".countup").forEach(function(el){
+      if(el.dataset.done)return; el.dataset.done="1";
+      var target=parseInt(el.dataset.count,10),suffix=el.dataset.suffix||"";
+      if(reduce){el.textContent=target.toLocaleString()+suffix;return;}
+      var start=performance.now(),dur=1100;
+      (function step(now){var p=Math.min((now-start)/dur,1),e=1-Math.pow(1-p,3);
+        el.textContent=Math.round(target*e).toLocaleString()+suffix;
+        if(p<1)requestAnimationFrame(step);})(start);
+    });
+  }
+  function go(n){
+    n=Math.max(0,Math.min(total-1,n)); if(n===idx)return;
+    slides.forEach(function(s){s.classList.remove("leaving");}); // clear any stale (already-covered) slides
+    var outgoing=slides[idx];
+    outgoing.classList.remove("is-active");
+    outgoing.classList.add("leaving");         // hold it opaque underneath — prevents the body bg showing through
+    dots[idx].classList.remove("on");
+    idx=n;
+    slides[idx].classList.remove("leaving");
+    slides[idx].classList.add("is-active");     // fades 0->1 on top of the outgoing slide
+    dots[idx].classList.add("on");
+    cur.textContent=idx+1; animateCounts(slides[idx]); applyCast(idx);
+    mini.classList.toggle("show", idx>=7);
+    if(idx>0) hint.style.opacity="0";
+    setTimeout(function(){ outgoing.classList.remove("leaving"); },560); // hide it once fully covered
+  }
+  function next(){go(idx+1);} function prev(){go(idx-1);}
+
+  document.getElementById("next").addEventListener("click",next);
+  document.getElementById("prev").addEventListener("click",prev);
+  document.addEventListener("keydown",function(e){
+    if(e.key==="ArrowRight"||e.key===" "||e.key==="PageDown"){e.preventDefault();next();}
+    else if(e.key==="ArrowLeft"||e.key==="PageUp"){e.preventDefault();prev();}
+    else if(e.key==="Home")go(0); else if(e.key==="End")go(total-1);
+  });
+  var sx=0,sy=0;
+  document.addEventListener("touchstart",function(e){sx=e.touches[0].clientX;sy=e.touches[0].clientY;},{passive:true});
+  document.addEventListener("touchend",function(e){
+    var dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;
+    if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)){dx<0?next():prev();}
+  },{passive:true});
+
+  document.querySelectorAll('[data-quiz]').forEach(function(q){
+    var verdict=q.parentElement.querySelector("[data-verdict]");
+    q.querySelectorAll(".opt").forEach(function(opt){
+      opt.addEventListener("click",function(e){
+        e.stopPropagation();
+        if(opt.dataset.dud){opt.classList.add("dud");
+          if(verdict){verdict.textContent="No ding. No signal. He has no way to know.";verdict.classList.add("show");}
+          return;}
+        if(opt.dataset.correct==="1"){
+          q.querySelectorAll(".opt").forEach(function(o){o.classList.remove("correct");});
+          opt.classList.add("correct"); ding();
+          // on the warm quiz, reward the click by making Jimmy laugh immediately
+          if(q.dataset.quiz==="warm"){applyChar(jimmy,{x:9,y:28,s:1.05,o:1,p:"laugh"});}
+          if(verdict){verdict.textContent=q.dataset.quiz==="close"?"Correct. 🎉":"Correct — because the feedback was instant.";verdict.classList.add("show");}
+        } else {opt.classList.add("dud");}
+      });
+    });
+  });
+
+  // init
+  applyCast(0); animateCounts(slides[0]);
+})();
+</script>
+</body>
+</html>

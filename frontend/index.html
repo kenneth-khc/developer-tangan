@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DeveloperTangan — See yourself the way employers do</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a href="#analyze" class="brand">Developer<b>Tangan</b></a>
+    <nav class="tabs">
+      <a href="#analyze" data-route="analyze">Analyze</a>
+      <a href="#explore" data-route="explore">Explore</a>
+      <a href="#contribute" data-route="contribute">Contribute</a>
+    </nav>
+  </header>
+
+  <main>
+    <section id="view-analyze" class="view">
+      <div class="hero">
+        <h1>See yourself the way employers do.</h1>
+        <p class="muted">Paste your public profiles and the job you want — we map your evidence to every requirement and rate it in three tiers.</p>
+      </div>
+
+      <div class="analyze-layout">
+        <aside class="platforms" id="platforms">
+          <button class="platforms-toggle" id="platformsToggle" aria-expanded="false">Supported platforms <span>+</span></button>
+          <ul class="platforms-list" id="platformsList"></ul>
+        </aside>
+
+        <form class="card form" id="analyzeForm">
+          <label for="profiles">Your public profiles</label>
+          <textarea id="profiles" rows="4" required placeholder="One public profile link per line" aria-describedby="profileHint"></textarea>
+          <p id="profileHint" class="muted small field-hint">Paste links from any supported platform.</p>
+          <div class="chips" id="detected" aria-live="polite"></div>
+
+          <label for="resume">Resume <span class="muted">(optional)</span></label>
+          <input id="resume" type="file" accept=".pdf,.doc,.docx,.txt" aria-describedby="resumeHint" />
+          <p id="resumeHint" class="muted small field-hint">Optional context for the matching.</p>
+
+          <label for="job">Target job</label>
+          <textarea id="job" rows="4" required placeholder="Paste a job posting link, the requirements text, or describe the role you want."></textarea>
+
+          <label for="analysisLocation">Find opportunities near</label>
+          <select id="analysisLocation"></select>
+          <p id="analysisError" class="form-error hidden" role="alert"></p>
+
+          <div class="form-actions">
+            <button type="button" class="btn ghost" id="fillSample">Try an example</button>
+            <button type="submit" class="btn primary">Analyze my fit</button>
+          </div>
+        </form>
+      </div>
+
+      <div id="loading" class="card loading hidden">
+        <div class="spinner"></div>
+        <p id="loadingText">Fetching public profiles…</p>
+      </div>
+
+      <div id="results" class="hidden">
+        <div class="card score-card">
+          <div class="tier-mark" id="tierMark"><span id="tierMarkLabel"></span></div>
+          <div class="score-copy">
+            <p class="eyebrow" id="roleLevel"></p>
+            <h2 id="roleTitle"></h2>
+            <p class="muted" id="scoreSummary"></p>
+            <div class="tier-legend" aria-hidden="true">
+              <span><i class="tier-dot tier-3"></i>Strong evidence</span>
+              <span><i class="tier-dot tier-2"></i>Partial evidence</span>
+              <span><i class="tier-dot tier-1"></i>Evidence gap</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Requirement evidence</h3>
+          <p class="muted small">Expand a requirement to see how evidence from your public profiles maps to it.</p>
+          <div class="req-list" id="reqList"></div>
+        </div>
+
+        <div class="card">
+          <div class="subtabs">
+            <button class="subtab active" data-sub="projects">Project suggestions</button>
+            <button class="subtab" data-sub="events">Events &amp; upskilling</button>
+          </div>
+          <div id="sub-projects" class="sub"></div>
+          <div id="sub-events" class="sub hidden"></div>
+        </div>
+
+        <div class="card">
+          <h3>Jobs that fit you today</h3>
+          <p class="muted small">Roles where your current evidence holds up.</p>
+          <div class="grid" id="jobList"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- EXPLORE -->
+    <section id="view-explore" class="view hidden">
+      <div class="hero">
+        <h1>Explore Malaysia's tech landscape</h1>
+        <p class="muted">Browse niches, communities, and supply vs demand before committing to a goal.</p>
+      </div>
+
+      <div class="card explore-map">
+        <div class="explore-map-header">
+          <p class="eyebrow" id="exploreMapType">Malaysia · 3D map</p>
+          <h3>Supply &amp; demand by region</h3>
+          <p class="muted small" id="exploreMapHint">Drag to rotate; right-drag or use two fingers to pan. Select a region to isolate it, then zoom in for districts.</p>
+        </div>
+        <div class="explore-map-toolbar">
+          <div class="explore-map-actions" role="group" aria-label="Map controls">
+            <button type="button" class="btn small" id="exploreMapZoomOut" aria-label="Zoom out" disabled>−</button>
+            <button type="button" class="btn small" id="exploreMapZoomIn" aria-label="Zoom in" disabled>+</button>
+            <button type="button" class="btn small" id="exploreMapReset" disabled>Reset view</button>
+          </div>
+        </div>
+        <div class="explore-map-viewport" id="exploreMapViewport">
+          <p id="exploreMapStatus" class="explore-map-status" role="status">Loading the map…</p>
+          <span id="exploreMapHover" class="explore-map-hover hidden" aria-hidden="true"></span>
+          <button type="button" class="explore-map-fullscreen" id="exploreMapFullscreen" aria-pressed="false" aria-label="Enter full screen" title="Full screen">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Full screen</span>
+          </button>
+          <div class="explore-map-time" role="group" aria-label="Timeline">
+            <button type="button" id="exploreMapPlay" aria-label="Play timeline" aria-pressed="false">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path class="play" d="M5 3.5v9l7-4.5z" fill="currentColor"/><path class="pause" d="M4.5 3.5h2.5v9H4.5zM9 3.5h2.5v9H9z" fill="currentColor"/></svg>
+            </button>
+            <input type="range" id="exploreMapPeriod" min="0" max="11" step="1" value="11" aria-label="Quarter" aria-valuetext="2026 Q4">
+            <output id="exploreMapPeriodLabel" for="exploreMapPeriod">2026 Q4</output>
+          </div>
+        </div>
+        <div class="explore-map-key" id="exploreMapKey"></div>
+        <div class="explore-map-panel">
+          <div class="explore-map-filters">
+            <label for="communityFilter">Niche</label>
+            <select id="communityFilter"></select>
+            <div class="explore-map-modes" id="exploreMapModes" role="group" aria-label="Map metric">
+              <button type="button" data-metric="supply" aria-pressed="false">Supply</button>
+              <button type="button" data-metric="demand" aria-pressed="false">Demand</button>
+              <button type="button" data-metric="gap" aria-pressed="true">Gap</button>
+            </div>
+          </div>
+          <div class="explore-map-summary" aria-live="polite">
+            <p class="eyebrow" id="exploreMapNiche">All niches</p>
+            <h3 id="exploreMapRegion">Malaysia</h3>
+            <dl>
+              <div><dt>Profiles</dt><dd id="exploreMapSupply">—</dd></div>
+              <div><dt>Openings</dt><dd id="exploreMapDemand">—</dd></div>
+              <div><dt>Demand − supply</dt><dd id="exploreMapGap">—</dd></div>
+            </dl>
+            <p class="muted small hidden" id="exploreMapRegionNote"></p>
+          </div>
+          <div class="explore-map-composition" id="exploreMapComposition"></div>
+        </div>
+        <p class="explore-map-credit muted">Reference boundaries: <a href="https://raw.githubusercontent.com/dosm-malaysia/data-open/main/datasets/geodata/administrative_1_state.geojson">DOSM (states)</a> and <a href="https://raw.githubusercontent.com/nullifye/malaysia.geojson/master/malaysia.district.geojson">Malaysia GeoJSON (districts)</a>. Figures are illustrative.</p>
+      </div>
+
+      <div class="card explore-evidence-card">
+        <div class="explore-evidence-head">
+          <div>
+            <p class="eyebrow" id="exploreEvidenceScope">Malaysia · All niches · 2026 Q4</p>
+            <h3>Evidence behind the numbers</h3>
+            <p class="muted small">Follows the region, niche and quarter selected on the map.</p>
+          </div>
+        </div>
+        <div class="explore-map-evidence" id="exploreMapEvidence" aria-live="polite"></div>
+      </div>
+
+      <section class="directory" id="exploreDirectory" aria-labelledby="directoryTitle">
+        <div class="directory-head">
+          <div>
+            <p class="eyebrow">Community directory</p>
+            <h2 id="directoryTitle">Get involved</h2>
+            <p class="muted small">Upcoming events and communities you can join. This directory has its own filters and doesn't change the map.</p>
+          </div>
+          <div class="directory-filters">
+            <label>State <select id="directoryState"></select></label>
+            <label>Niche <select id="directoryNiche"></select></label>
+          </div>
+        </div>
+        <div class="two-col directory-lists">
+          <div class="card">
+            <h3>Upcoming events <span class="muted small" id="directoryEventsCount"></span></h3>
+            <div class="list" id="exploreEvents"></div>
+          </div>
+          <div class="card">
+            <h3>Communities <span class="muted small" id="directoryCommunitiesCount"></span></h3>
+            <div class="list" id="communityList"></div>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <!-- CONTRIBUTE -->
+    <section id="view-contribute" class="view hidden">
+      <div id="authView" class="auth">
+        <div class="card auth-card">
+          <h2 id="authTitle">Contributor login</h2>
+          <p class="muted small">Report Malaysian tech events, earn points, redeem partner rewards.</p>
+          <button type="button" class="btn ghost block" id="demoLogin">Continue as guest</button>
+          <form id="authForm" class="form">
+            <div id="nameField" class="hidden">
+              <label for="authName">Name</label>
+              <input id="authName" type="text" placeholder="Your name" />
+            </div>
+            <label for="authEmail">Email</label>
+            <input id="authEmail" type="email" required placeholder="you@example.com" />
+            <label for="authPass">Password</label>
+            <input id="authPass" type="password" required minlength="4" placeholder="••••••••" />
+            <button type="submit" class="btn primary block" id="authSubmit">Log in</button>
+          </form>
+          <p class="small center">
+            <span id="authSwitchText">New here?</span>
+            <a href="#" id="authSwitch">Create an account</a>
+          </p>
+        </div>
+      </div>
+
+      <div id="dashView" class="hidden">
+        <div class="row-between dash-head">
+          <div>
+            <p class="eyebrow">Contributor</p>
+            <h2 id="dashName"></h2>
+          </div>
+          <div class="row">
+            <button class="btn ghost" id="openAccount">Account</button>
+            <button class="btn primary" id="openContribute">+ New contribution</button>
+          </div>
+        </div>
+
+        <div class="stats">
+          <div class="card stat"><p class="muted small">Points</p><p class="stat-value" id="statPoints">0</p></div>
+          <div class="card stat"><p class="muted small">Verified</p><p class="stat-value" id="statVerified">0</p></div>
+          <div class="card stat"><p class="muted small">Pending</p><p class="stat-value" id="statPending">0</p></div>
+          <div class="card stat"><p class="muted small">Reputation</p><p class="stat-value" id="statBadge">—</p></div>
+        </div>
+
+        <div class="card">
+          <h3>My contributions</h3>
+          <div class="list" id="contribList"></div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <h3>Rewards</h3>
+            <p class="muted small">Exchange points for partner vouchers and badges.</p>
+            <div class="list" id="rewardList"></div>
+          </div>
+          <div class="card">
+            <h3>Share &amp; earn</h3>
+            <p class="muted small">Claim +10 points for sharing, once per platform per day.</p>
+            <div class="share-row" id="shareRow"></div>
+            <h3 class="mt">My vouchers</h3>
+            <div class="list" id="voucherList"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Contribution modal -->
+  <div class="modal hidden" id="contribModal" role="dialog" aria-modal="true" aria-labelledby="contribTitle">
+    <div class="modal-box card">
+      <div class="row-between">
+        <h3 id="contribTitle">New contribution</h3>
+        <button class="icon-btn" data-close aria-label="Close dialog">&times;</button>
+      </div>
+      <form id="contribForm" class="form">
+        <button type="button" class="btn small" id="fillContributionSample">Fill sample data</button>
+        <label for="cLink">Event link</label>
+        <input id="cLink" type="url" required placeholder="Paste a public event or social post link" />
+        <label for="cTitle">Event name</label>
+        <input id="cTitle" type="text" required placeholder="e.g. Build With AI KL" />
+        <div class="two-col tight">
+          <div>
+            <label for="cNiche">Niche</label>
+            <select id="cNiche" required></select>
+          </div>
+          <div>
+            <label for="cType">Type</label>
+            <select id="cType" required></select>
+          </div>
+        </div>
+        <div class="two-col tight">
+          <div>
+            <label for="cDate">Date</label>
+            <input id="cDate" type="date" required />
+          </div>
+          <div>
+            <label for="cState">Location</label>
+            <select id="cState" required></select>
+          </div>
+        </div>
+        <label for="cNotes">Notes (optional)</label>
+        <textarea id="cNotes" rows="2" placeholder="Anything reviewers should know"></textarea>
+        <p class="muted small field-hint">Verified events appear in Explore; track progress from your dashboard.</p>
+        <p id="contribError" class="form-error hidden" role="alert"></p>
+        <div class="form-actions">
+          <button type="button" class="btn ghost" data-close>Cancel</button>
+          <button type="submit" class="btn primary">Submit for validation</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Account modal -->
+  <div class="modal hidden" id="accountModal" role="dialog" aria-modal="true" aria-labelledby="accountTitle">
+    <div class="modal-box card">
+      <div class="row-between">
+        <h3 id="accountTitle">Account</h3>
+        <button class="icon-btn" data-close aria-label="Close dialog">&times;</button>
+      </div>
+      <form id="accountForm" class="form">
+        <label for="accName">Display name</label>
+        <input id="accName" type="text" required />
+        <label for="accEmail">Email</label>
+        <input id="accEmail" type="email" required />
+        <label for="accPass">New password</label>
+        <input id="accPass" type="password" minlength="4" placeholder="Enter a new password" />
+        <p class="muted small field-hint">Profile edits last for this session.</p>
+        <div class="form-actions">
+          <button type="button" class="btn danger" id="logoutBtn">Log out</button>
+          <button type="submit" class="btn primary">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal hidden" id="detailModal" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
+    <div class="modal-box card">
+      <div class="row-between">
+        <h3 id="detailTitle"></h3>
+        <button class="icon-btn" data-close aria-label="Close dialog">&times;</button>
+      </div>
+      <div id="detailBody"></div>
+      <div class="form-actions"><button class="btn primary" data-close>Got it</button></div>
+    </div>
+  </div>
+
+  <footer class="site-footer">DeveloperTangan · A clearer path into Malaysian tech. <span class="muted">Static demo · Fictional data · Refresh to reset.</span></footer>
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

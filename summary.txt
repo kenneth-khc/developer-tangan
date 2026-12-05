@@ -1,0 +1,128 @@
+DeveloperTangan: summary of recent work
+=======================================
+
+Everything below is on branch cool-branch-without-aunty and is NOT committed yet.
+CLAUDE.md has the full technical detail; this file is the short version for teammates.
+
+
+1. HOW TO RUN
+-------------
+
+Backend + the real app (vanilla JS frontend):
+
+    ollama pull qwen2.5:7b-instruct
+    cd backend
+    cp .env.example .env          # add SERPAPI_KEY, GITHUB_TOKEN, Kaggle token if you have them
+    uv sync
+    uv run uvicorn app.main:app --reload
+    -> http://localhost:8000
+
+Tests and lint (no network or Ollama needed):
+
+    cd backend
+    uv run pytest                 # 69 tests pass
+    uv run ruff check . && uv run ruff format --check .
+
+UI preview (shadcn/ui + Magic UI), see section 4:
+
+    cd ui-preview
+    npm install
+    npm run dev
+    -> http://localhost:5173      (the backend above must be running too)
+
+
+2. ANALYSIS QUALITY (backend)
+-----------------------------
+
+Reading GitHub
+- Only your PINNED repos are read (up to 6): the ones you chose to show employers. Without pins, the
+  top repos by stars / description / recency are used.
+- Repos linked from your resume are read too, so a resume project counts even if it isn't pinned.
+- The CODE is read, not just READMEs (CODE_EVIDENCE=true by default): manifests plus up to 80k
+  characters of source per repo. Vendored code, SDK folders, generated files and tests are skipped.
+  Evidence links point at the exact lines (e.g. .../blob/main/src/evaluate.py#L49-L68).
+- Validated with an A/B trial on a real profile: reading code was at least as good as README-only on
+  every requirement, and better on 2-4 per run (e.g. Authentication and API development went from
+  Partial to Strong, citing auth.py and api.py).
+- Set GITHUB_TOKEN in .env: without it GitHub allows about 3 analyses an hour.
+
+How skills are judged
+- One requirement per LLM call. Batching made the 7B model mix requirements up.
+- "Strong" needs proof. A skill backed only by your own README, resume or profile text is capped at
+  "Partial", with a "Show the code: ..." next step. Code, config and third-party records (Credly,
+  contest stats, Stack Overflow answers, Hugging Face models, Kaggle notebooks) count as proof.
+- Self-rejecting citations are dropped. The model sometimes cited a file only to say it was unrelated
+  (e.g. a Pac-Man ghost AI under "Agentic AI"); those no longer count, so the skill becomes a gap.
+- Every skill has specific "What to address" steps (shown when you expand it), not vague text like
+  "lacks detailed implementation".
+- Steps never ask for something your repo already has (e.g. "add recall@k" when evaluate.py already
+  computes it). Checked against all of the targeted repo, with safeguards against false drops.
+
+Roles and jobs
+- A role typed on its own (e.g. "Applied AI Intern") is kept as the job title, instead of the model
+  swapping in a more common one ("Machine Learning Engineer"), which searched the wrong jobs.
+- The niche snaps to one of our seeded niches (it once turned "AI" into "Data engineering").
+- Job readiness is capped by required experience: 5+ years is always a "Stretch role", 3-4 years at
+  most "Nearly ready". Senior, lead and head titles stay a stretch unless most skills are strong.
+
+Project ideas
+- More creative (temperature 0.8) and no longer forced to be Malaysia-themed.
+- Each idea targets the missing skills and must produce something an employer can check. Ideas are
+  set in different problem areas and come with a "What this proves" line in the brief.
+
+Platforms
+- picoCTF is retired: it moved to CyLab Security Academy, which blocks automated readers. Its links
+  are accepted but skipped with an explanation; add the results to your resume, or link CTFtime.
+- We do not scrape LinkedIn, Indeed or JobStreet (their terms forbid it).
+
+
+3. REAL APP UI (frontend/, still vanilla JS)
+--------------------------------------------
+
+- Supported platforms list always visible, with a logo for each platform; it no longer follows
+  the scroll.
+- Attached resume shows as a chip with an X button to remove it.
+- Evidence rows are tagged by type (e.g. "GitHub · Code") and code snippets are shown as code.
+- Each skill shows "What to address" (or "To go further" for strong skills) when expanded.
+
+
+4. UI PREVIEW: ui-preview/
+--------------------------
+
+A design preview of the Analyze page rebuilt with shadcn/ui and Magic UI (React + Tailwind + Vite).
+It is separate from frontend/: the real app is unchanged and stays vanilla JS with no build step.
+It uses the real backend (Vite proxies /api and /assets to localhost:8000), so analyses are real.
+Explore and Contribute link back to the real app.
+
+To view it: start the backend, then run `npm run dev` in ui-preview/ and open
+http://localhost:5173 in your browser. "localhost" means your own machine, so each teammate runs it
+locally. To let teammates on the same network open it from another machine, start it with
+`npm run dev -- --host` and share the "Network" address Vite prints (backend must run on that machine).
+
+What's in it:
+- Same sections in the same order as the real Analyze page: platforms, form, progress, score,
+  requirement evidence, projects / events, jobs.
+- shadcn/ui: Card, Accordion, Tabs, Dialog, Select, Textarea, Badge, Alert, Progress, Button.
+- Magic UI: Glyph Matrix hero background (grey, full width, fades downward), Animated Shiny Text
+  badge, Blur Fade entrances, Shimmer Button, Magic Card (cursor glow), Number Ticker (score counts).
+- Font: DM Sans. Accents: cyan in light mode.
+- Dark mode (sun/moon button in the header; follows the system setting on first visit, then
+  remembers your choice). It matches GitHub's dark theme: blue-tinted surfaces (#0d1117 page,
+  #010409 header, #161b22 raised boxes), blue-grey borders and text, and GitHub blue (#58a6ff,
+  #1f6feb) for accents. GitHub and Devpost logos turn white in dark mode so they stay visible.
+- Code: src/App.tsx (page), src/lib/api.ts (API client), src/index.css (themes).
+
+To adopt this look in the real app, either move frontend/ to React (Explore with the 3D map and
+Contribute would still need porting), or recreate the look in plain CSS and keep vanilla JS.
+That decision is still open.
+
+
+5. STILL OPEN / KNOWN LIMITS
+----------------------------
+
+- Nothing is committed.
+- With only a role name as the job input, the model guesses the requirements; pasting a real job
+  posting gives better results.
+- The step and citation filters are keyword-based, so unusual wording can still slip through.
+- Explore map supply data, events and institutions are still seed data; the contributor flow
+  (login, points, rewards) is still mocked in the browser.

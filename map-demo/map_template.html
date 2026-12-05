@@ -1,0 +1,942 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Jom Kerja Lah — Skills Atlas</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+    --bg:#0b1618;--bg-grad:#0e1f22;--surface:#12272a;--surface-2:#163034;
+    --line:#234247;--line-soft:#1b383c;--ink:#eaf4f3;--ink-dim:#9db6b6;--ink-faint:#6f8c8c;
+    --supply:#2dd4bf;--supply-lo:#163b39;--demand:#f5a524;--demand-lo:#3f2f10;
+    --pos:#ff5a4d;--neg:#4f8dff;--neutral:#3a4e52;
+    --sea:#0c1d21;--shadow:0 18px 50px rgba(0,0,0,.45);color-scheme:dark;
+  }
+  :root:not([data-theme="dark"]){
+    @media (prefers-color-scheme: light){
+      --bg:#eef1f0;--bg-grad:#e7ecea;--surface:#ffffff;--surface-2:#f3f6f5;
+      --line:#d4dcda;--line-soft:#e4eae8;--ink:#13211f;--ink-dim:#4d625f;--ink-faint:#869996;
+      --supply-lo:#c7efe9;--demand-lo:#fbe6c0;--neutral:#c3cfcf;--sea:#dde7e6;
+      --shadow:0 18px 44px rgba(20,40,40,.13);color-scheme:light;
+    }
+  }
+  :root[data-theme="light"]{
+    --bg:#eef1f0;--bg-grad:#e7ecea;--surface:#ffffff;--surface-2:#f3f6f5;
+    --line:#d4dcda;--line-soft:#e4eae8;--ink:#13211f;--ink-dim:#4d625f;--ink-faint:#869996;
+    --supply-lo:#c7efe9;--demand-lo:#fbe6c0;--neutral:#c3cfcf;--sea:#dde7e6;
+    --shadow:0 18px 44px rgba(20,40,40,.13);color-scheme:light;
+  }
+  *{box-sizing:inherit}
+  html{scroll-padding-top:env(safe-area-inset-top,0px)}
+  html,body{margin:0}
+  body{background:radial-gradient(1200px 600px at 78% -10%, var(--bg-grad), transparent 60%),var(--bg);
+    color:var(--ink);font-family:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;min-height:100%;}
+  body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--bg);z-index:60}
+  .wrap{max-width:1240px;margin:0 auto;padding:clamp(16px,3vw,34px)}
+
+  header{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-end;justify-content:space-between}
+  .brand{display:flex;flex-direction:column;gap:6px;max-width:680px}
+  .kicker{display:inline-flex;align-items:center;gap:9px;color:var(--ink-dim);font-size:13px;font-weight:600}
+  .kicker .dot{width:8px;height:8px;border-radius:50%;background:var(--pos);box-shadow:0 0 0 4px color-mix(in srgb,var(--pos) 22%,transparent)}
+  h1{font-family:"Bricolage Grotesque",sans-serif;font-weight:800;font-size:clamp(30px,5vw,50px);line-height:.98;letter-spacing:-.02em;margin:2px 0 0}
+  h1 .lah{color:var(--pos)}
+  .tag{color:var(--ink-dim);font-size:15px;line-height:1.5;margin:0}
+  .themebtn{background:var(--surface);border:1px solid var(--line);color:var(--ink-dim);border-radius:11px;padding:9px 13px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+  .themebtn:hover{color:var(--ink);border-color:var(--ink-faint)}
+
+  .modes{display:flex;gap:6px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:6px;margin:22px 0 0;max-width:620px}
+  .mode{flex:1;border:0;background:transparent;color:var(--ink-dim);border-radius:9px;padding:11px 10px;cursor:pointer;font:inherit;font-weight:600;font-size:14px;display:flex;flex-direction:column;gap:2px;align-items:flex-start;transition:background .18s,color .18s}
+  .mode small{font-weight:500;font-size:11.5px;color:var(--ink-faint)}
+  .mode:hover{color:var(--ink)}
+  .mode[aria-pressed="true"]{background:var(--surface-2);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
+  .mode[data-mode="skills"][aria-pressed="true"]{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--supply) 55%,var(--line))}
+  .mode[data-mode="industry"][aria-pressed="true"]{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--demand) 55%,var(--line))}
+  .mode[data-mode="overlay"][aria-pressed="true"]{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--pos) 55%,var(--line))}
+  .story{margin:12px 2px 0;font-size:14.5px;color:var(--ink-dim);min-height:21px}
+  .story b{color:var(--ink);font-weight:600}
+
+  .toolbar{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin:18px 0 14px}
+  .field{display:flex;flex-direction:column;gap:5px}
+  .field label{font-size:11.5px;color:var(--ink-faint);font-weight:600;padding-left:2px}
+  select,.search input{background:var(--surface);border:1px solid var(--line);color:var(--ink);border-radius:11px;padding:11px 13px;font:inherit;font-size:14px;min-width:200px}
+  select:focus-visible,.search input:focus-visible,.mode:focus-visible,button:focus-visible,.state:focus-visible,.district:focus-visible{outline:2px solid var(--supply);outline-offset:2px}
+  .search{position:relative}
+  .search input{min-width:240px;padding-left:38px}
+  .search svg{position:absolute;left:12px;bottom:12px;width:16px;height:16px;color:var(--ink-faint)}
+  .spacer{flex:1}
+
+  .maprow{margin-bottom:18px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow)}
+  .mapcard{position:relative;overflow:hidden;padding:10px}
+  svg.map{display:block;width:100%;height:auto;border-radius:12px}
+
+  .sea{fill:var(--sea)}
+  .searegion{fill:var(--ink-faint);opacity:.4;font-size:11px;font-weight:600;font-family:"Bricolage Grotesque",sans-serif;letter-spacing:.06em}
+  .state{stroke:var(--line);stroke-width:.8;cursor:pointer;transition:fill .18s,opacity .18s,stroke .15s}
+  .state:hover{stroke:var(--ink-faint);stroke-width:1.2}
+  .state.sel{stroke:var(--ink);stroke-width:1.8}
+  .state.home{stroke:var(--pos);stroke-width:1.8}
+  .state.dim{opacity:.16}
+  .state-context{fill:var(--surface-2);stroke:var(--line);stroke-width:.6;cursor:pointer;opacity:.45}
+  .state-context:hover{opacity:.8}
+  .district{stroke:var(--sea);stroke-width:.5;cursor:pointer;transition:fill .18s,opacity .18s,stroke .15s}
+  .district:hover{stroke:var(--ink-faint);stroke-width:1}
+  .district.sel{stroke:var(--ink);stroke-width:1.3}
+  .district.dim{opacity:.16}
+  .active-outline{fill:none;stroke:var(--ink-faint);stroke-width:1.1;pointer-events:none;opacity:.5}
+  .state-label{fill:var(--ink);font-size:10px;font-weight:700;pointer-events:none;paint-order:stroke;stroke:var(--sea);stroke-width:2.4px;stroke-linejoin:round}
+
+  .crumb{position:absolute;top:16px;left:16px;display:flex;align-items:center;gap:8px;background:color-mix(in srgb,var(--surface) 90%,transparent);backdrop-filter:blur(6px);border:1px solid var(--line);border-radius:999px;padding:7px 14px;font-size:13px;font-weight:600;z-index:3}
+  .crumb a{color:var(--ink-dim);cursor:pointer;text-decoration:none}
+  .crumb a:hover{color:var(--ink)}
+  .crumb .sep{color:var(--ink-faint)}
+  .crumb .cur{color:var(--ink)}
+
+  .legend{margin:10px 2px 2px;background:var(--surface-2);border:1px solid var(--line);border-radius:12px;padding:10px 14px;font-size:12px;color:var(--ink-dim);display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center}
+  .legend .ltitle{color:var(--ink);font-weight:600;font-size:12.5px;margin:0}
+  .bar{height:9px;border-radius:5px;width:170px;margin:0}
+  .lrow{display:flex;gap:10px;font-size:10.5px;color:var(--ink-faint)}
+  .lhint{flex-basis:100%;font-size:11px;line-height:1.35;color:var(--ink-faint);margin:0}
+
+  .panel{padding:18px 18px 20px}
+  .backbtn{display:inline-flex;align-items:center;gap:6px;background:none;border:0;color:var(--ink-dim);font:inherit;font-weight:600;font-size:13px;cursor:pointer;padding:0;margin-bottom:12px}
+  .backbtn:hover{color:var(--ink)}
+  .panel h2{font-family:"Bricolage Grotesque",sans-serif;font-size:19px;margin:0 0 2px;letter-spacing:-.01em}
+  .panel .sub{color:var(--ink-faint);font-size:12.5px;margin:0 0 14px}
+  .stat3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:9px;margin-bottom:14px}
+  .stat{background:var(--surface-2);border:1px solid var(--line-soft);border-radius:12px;padding:11px 10px}
+  .stat .k{font-size:11px;color:var(--ink-faint);font-weight:600}
+  .stat .v{font-family:"Bricolage Grotesque",sans-serif;font-weight:700;font-size:23px;line-height:1.1;margin-top:3px}
+  .v.supply{color:var(--supply)} .v.demand{color:var(--demand)} .v.pos{color:var(--pos)} .v.neg{color:var(--neg)}
+  .verdict{border-radius:12px;padding:12px 13px;font-size:13.5px;line-height:1.45;border:1px solid var(--line-soft);background:var(--surface-2)}
+  .verdict b{color:var(--ink)}
+  .verdict.op{border-color:color-mix(in srgb,var(--pos) 45%,var(--line));background:color-mix(in srgb,var(--pos) 9%,var(--surface-2))}
+  .verdict.ov{border-color:color-mix(in srgb,var(--neg) 45%,var(--line));background:color-mix(in srgb,var(--neg) 9%,var(--surface-2))}
+  .tvet{margin-top:10px;font-size:12.5px;color:var(--ink-dim)}
+  .tvet b{color:var(--ink)}
+  .drillbtn{margin-top:14px;width:100%;border:1px solid color-mix(in srgb,var(--pos) 40%,var(--line));background:color-mix(in srgb,var(--pos) 8%,var(--surface-2));color:var(--ink);border-radius:11px;padding:11px;font:inherit;font-weight:600;font-size:13.5px;cursor:pointer}
+  .drillbtn:hover{border-color:var(--pos)}
+
+  .rank-h{display:flex;justify-content:space-between;align-items:baseline;margin:2px 2px 10px}
+  .rank-h .t{font-family:"Bricolage Grotesque",sans-serif;font-weight:700;font-size:15px}
+  .rank-h .c{font-size:12px;color:var(--ink-faint)}
+  .row{display:grid;grid-template-columns:120px 1fr auto;gap:10px;align-items:center;padding:7px 8px;border-radius:10px;cursor:pointer}
+  .row:hover{background:var(--surface-2)}
+  .row.active{background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--line)}
+  .row .nm{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .track{position:relative;height:10px;background:var(--surface-2);border-radius:6px;overflow:hidden}
+  :root[data-theme="light"] .track{background:var(--line-soft)}
+  .fill{position:absolute;top:0;bottom:0;border-radius:6px}
+  .div-mid{position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--line);z-index:1}
+  .row .val{font-size:12.5px;font-weight:700;font-variant-numeric:tabular-nums;min-width:40px;text-align:right}
+  .rlist{max-height:430px;overflow:auto}
+
+  footer{color:var(--ink-faint);font-size:12px;line-height:1.5;margin:20px 2px 6px}
+  footer b{color:var(--ink-dim)}
+  @media (max-width:900px){
+    .grid2{grid-template-columns:1fr}.mode small{display:none}
+    .search input,select{min-width:0;width:100%}.field{flex:1;min-width:140px}
+  }
+
+  .viewtoggle{display:flex;gap:4px;background:var(--surface);border:1px solid var(--line);border-radius:11px;padding:4px}
+  .vt{border:0;background:transparent;color:var(--ink-dim);border-radius:8px;padding:8px 13px;font:inherit;font-weight:600;font-size:13px;cursor:pointer}
+  .vt[aria-pressed="true"]{background:var(--surface-2);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
+  .vt:hover{color:var(--ink)}
+  #stage3d{position:relative}
+  #scene3d{width:100%;height:clamp(420px,62vh,680px);border-radius:12px;overflow:hidden;cursor:grab}
+  #scene3d canvas{display:block;border-radius:12px}
+  #hud3d{position:absolute;top:14px;right:14px;background:color-mix(in srgb,var(--surface) 88%,transparent);backdrop-filter:blur(6px);border:1px solid var(--line);border-radius:10px;padding:7px 11px;font-size:12px;font-weight:600;color:var(--ink-dim);pointer-events:none}
+  #hud3d b{color:var(--ink)}
+  #tip3d{position:fixed;z-index:80;pointer-events:none;display:none;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 11px;font-size:12.5px;color:var(--ink);box-shadow:var(--shadow);max-width:250px}
+  #tip3d .tn{font-weight:700;margin-bottom:3px}
+  #tip3d .tr{color:var(--ink-dim);font-size:11.5px}
+
+  #sidebar{padding:18px 18px 20px}
+  .sb-head h2{font-family:"Bricolage Grotesque",sans-serif;font-size:21px;margin:0 0 2px;letter-spacing:-.01em}
+  .sb-head .sub{color:var(--ink-faint);font-size:12.5px;margin:0 0 10px}
+  .sb-grid{display:grid;grid-template-columns:auto 1fr;gap:20px;align-items:center;margin:6px 0 4px}
+  @media(max-width:620px){.sb-grid{grid-template-columns:1fr}}
+  .pie-legend{display:flex;flex-wrap:wrap;gap:5px 12px;margin-top:8px}
+  .pie-legend span{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--ink-dim)}
+  .pie-legend i{width:10px;height:10px;border-radius:2px;display:inline-block}
+  .sb-sub{color:var(--ink-faint);font-size:11.5px;margin:14px 0 4px;font-weight:600;text-transform:uppercase;letter-spacing:.03em}
+  .sb-list{margin-top:2px}
+  .sb-row{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--line-soft);font-size:13px}
+  .sb-row:last-child{border-bottom:0}
+  .sb-row .n{color:var(--ink)} .sb-row .v{color:var(--ink-dim);font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+  .sb-total{display:flex;justify-content:space-between;font-size:13px;font-weight:700;margin-top:10px;color:var(--ink)}
+  .gapbars{margin-top:4px}
+  .gapbar{margin:10px 0}
+  .gapbar .lab{display:flex;justify-content:space-between;font-size:12.5px;color:var(--ink-dim);margin-bottom:4px}
+  .gapbar .tr{height:13px;border-radius:7px;background:var(--surface-2);overflow:hidden}
+  .gapbar .fl{height:100%;border-radius:7px}
+  .ps-row{display:grid;grid-template-columns:130px 1fr 38px;gap:10px;align-items:center;padding:5px 0;font-size:12.5px}
+  .ps-row .nm{color:var(--ink-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ps-row .v{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums;text-align:right}
+  .disc{color:var(--ink-faint);font-size:11px;margin-top:14px;line-height:1.4}
+  .sb-scroll{max-height:340px;overflow:auto;margin-top:2px;padding-right:4px}
+  .sb-row2{display:grid;grid-template-columns:1fr auto auto;gap:9px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line-soft);font-size:13px}
+  .sb-row2:last-child{border-bottom:0}
+  .sb-row2 .n{color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sb-row2 .sec{font-size:10px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap}
+  .sb-row2 .v{color:var(--ink-dim);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;min-width:52px;text-align:right}
+  #tip3d{min-width:150px}
+  #tip3d .tn{font-weight:700;margin-bottom:2px}
+  #tip3d .tsub{color:var(--ink-faint);font-size:10.5px;margin-bottom:6px;text-transform:uppercase;letter-spacing:.04em}
+  #tip3d .tv{font-family:"Bricolage Grotesque",sans-serif;font-weight:700;font-size:26px;line-height:1}
+  #tip3d .tl{color:var(--ink-dim);font-size:11.5px;margin-top:3px}
+  #tip3d .tbar{display:flex;height:9px;border-radius:5px;overflow:hidden;margin:2px 0 8px;width:195px}
+  #tip3d .tbar span{display:block;height:100%}
+  #tip3d .trow{display:grid;grid-template-columns:11px 1fr auto;gap:7px;align-items:center;font-size:11.5px;padding:2px 0}
+  #tip3d .trow .d{width:9px;height:9px;border-radius:2px}
+  #tip3d .trow .nn{color:var(--ink-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #tip3d .trow .vv{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <span class="kicker"><span class="dot"></span>Reimagine Malaysia · Skills Atlas</span>
+      <h1>Jom Kerja <span class="lah">Lah</span></h1>
+      <p class="tag">Click a region for its breakdown · hover for quick stats · in 3D, drag to orbit and scroll to zoom in for districts.</p>
+    </div>
+    <div style="display:flex;gap:10px;align-items:center">
+      <div class="viewtoggle" role="group" aria-label="View">
+        <button class="vt" data-view="2d" aria-pressed="false">Map</button>
+        <button class="vt" data-view="3d" aria-pressed="true">3D</button>
+      </div>
+      <button class="themebtn" id="theme">◐ Theme</button>
+    </div>
+  </header>
+
+  <div class="modes" role="group" aria-label="Map mode">
+    <button class="mode" data-mode="skills" aria-pressed="false">Skills supply<small>TVET output + user base</small></button>
+    <button class="mode" data-mode="industry" aria-pressed="false">Industry demand<small>Live job postings</small></button>
+    <button class="mode" data-mode="overlay" aria-pressed="true">The gap<small>Demand − supply</small></button>
+  </div>
+
+  <div class="toolbar">
+    <div class="field">
+      <label for="skill">Skill cluster</label>
+      <select id="skill"></select>
+    </div>
+  </div>
+
+  <div class="maprow">
+    <div class="card mapcard">
+      <div class="crumb" id="crumb" style="display:none"></div>
+      <div id="stage2d"><svg class="map" id="map" viewBox="0 0 1000 361" role="img" aria-label="Map of Malaysia skills data"></svg></div>
+      <div id="stage3d" style="display:none"><div id="scene3d"></div><div id="hud3d"></div></div>
+      <div class="legend" id="legend"></div>
+    </div>
+  </div>
+  <div class="maprow">
+    <div class="card" id="sidebar"></div>
+  </div>
+
+  <footer>
+    <b>About the data.</b> State and district shapes are official DOSM / open boundaries. Figures are illustrative synthetic data shaped around real regional economics; district figures are modeled from each state’s profile with hub effects (e.g. Petaling, Johor Bahru, Kulim, Kemaman) and are normalised within the state. In production, supply = TVET graduate output (UP_TVET/NOSS) + anonymised user profiles; demand = geocoded MYFutureJobs postings. <b>Gap = demand index − supply index.</b>
+  </footer>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/BufferGeometryUtils.js"></script>
+<script>
+"use strict";
+const GEO = __GEO__;
+const DGEO = __DGEO__;
+const reduceMotion = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+const STATES = [
+  {id:"PLS",name:"Perlis",scale:0.08,aff:{agriculture:.75,logistics:.2,hospitality:.3}},
+  {id:"KDH",name:"Kedah",scale:0.36,aff:{semiconductor:.70,agriculture:.72,logistics:.4,construction:.4}},
+  {id:"PNG",name:"Pulau Pinang",scale:0.46,aff:{semiconductor:.95,software:.6,digitalmedia:.5,logistics:.6,hospitality:.6,healthcare:.5}},
+  {id:"PRK",name:"Perak",scale:0.42,aff:{construction:.5,agriculture:.6,automotive:.45,semiconductor:.45,hospitality:.4}},
+  {id:"KTN",name:"Kelantan",scale:0.34,aff:{agriculture:.78,hospitality:.45,healthcare:.45,construction:.4}},
+  {id:"TRG",name:"Terengganu",scale:0.26,aff:{oilgas:.90,hospitality:.55,agriculture:.5,construction:.4}},
+  {id:"PHG",name:"Pahang",scale:0.34,aff:{agriculture:.72,oilgas:.55,construction:.55,hospitality:.5,logistics:.4}},
+  {id:"SEL",name:"Selangor",scale:1.00,aff:{software:.90,logistics:.90,digitalmedia:.80,construction:.80,semiconductor:.6,automotive:.6,healthcare:.65,hospitality:.55}},
+  {id:"KUL",name:"Kuala Lumpur",scale:0.72,aff:{software:.95,digitalmedia:.90,healthcare:.7,hospitality:.7,logistics:.6,construction:.7,semiconductor:.4}},
+  {id:"NSN",name:"Negeri Sembilan",scale:0.28,aff:{automotive:.65,logistics:.55,construction:.55,agriculture:.45}},
+  {id:"MLK",name:"Melaka",scale:0.24,aff:{semiconductor:.70,automotive:.55,hospitality:.6,logistics:.5,software:.4}},
+  {id:"JHR",name:"Johor",scale:0.78,aff:{logistics:.85,automotive:.6,construction:.7,software:.5,semiconductor:.45,hospitality:.5,agriculture:.45}},
+  {id:"SWK",name:"Sarawak",scale:0.50,aff:{oilgas:.80,agriculture:.7,construction:.6,hospitality:.5,logistics:.4}},
+  {id:"SBH",name:"Sabah",scale:0.52,aff:{agriculture:.80,hospitality:.80,oilgas:.5,logistics:.4,construction:.45}}
+];
+const SKILLS = [
+  {id:"semi",name:"Semiconductor & E&E",sector:"semiconductor",tvet:"Penang Skills Development Centre (PSDC)"},
+  {id:"soft",name:"Software & Data",sector:"software",tvet:"TVET diploma + HRD Corp coding bootcamps"},
+  {id:"media",name:"Digital Media & Content",sector:"digitalmedia",tvet:"Creative multimedia TVET / MyDigital"},
+  {id:"logi",name:"Logistics & Supply Chain",sector:"logistics",tvet:"Port & warehousing NOSS pathways"},
+  {id:"auto",name:"Automotive & Mechanical",sector:"automotive",tvet:"ADTEC / automotive NOSS certification"},
+  {id:"oil",name:"Oil, Gas & Energy",sector:"oilgas",tvet:"INSTEP / energy-sector TVET"},
+  {id:"hosp",name:"Hospitality & Tourism",sector:"hospitality",tvet:"Tourism & culinary TVET institutes"},
+  {id:"health",name:"Healthcare Support",sector:"healthcare",tvet:"Allied-health TVET / assistant nursing"},
+  {id:"cons",name:"Construction & Built Env.",sector:"construction",tvet:"CIDB accredited training"},
+  {id:"agri",name:"Agriculture & Agrotech",sector:"agriculture",tvet:"Agropolitan / agrotech TVET"}
+];
+const DEMAND_BOOST={soft:{SEL:1.6,KUL:1.7,PNG:1.25},media:{KUL:1.55,SEL:1.3},semi:{PNG:1.35,KDH:1.25},oil:{TRG:1.4,SWK:1.35},logi:{JHR:1.4,SEL:1.25},health:{KUL:1.35,SEL:1.25}};
+const SUPPLY_BOOST={agri:{KTN:1.45,PLS:1.45,PRK:1.3,SBH:1.25,PHG:1.25},auto:{NSN:1.25,PRK:1.15},semi:{KDH:1.2}};
+const LABEL_OFF={KUL:{dx:13,dy:-2},SEL:{dx:-10,dy:9},PLS:{dx:0,dy:-6},PNG:{dx:-4,dy:0}};
+// district hubs: where jobs concentrate (demand spikes) by sector
+const HUB={
+ "Petaling":["software","digitalmedia","logistics","healthcare"],"Hulu Langat":["software","construction"],"Klang":["logistics","construction","automotive"],
+ "Johor Bahru":["logistics","software","construction","automotive"],"Kulai":["logistics"],"Batu Pahat":["automotive"],
+ "Kulim":["semiconductor"],"Kuala Muda":["semiconductor","logistics"],
+ "Seberang Perai Tengah":["semiconductor","logistics"],"Seberang Perai Utara":["semiconductor"],"Timur Laut":["software","hospitality","healthcare"],
+ "Kinta":["construction","software","healthcare"],"Manjung":["construction"],
+ "Kuantan":["oilgas","logistics","construction"],"Kemaman":["oilgas"],"Kuala Terengganu":["hospitality","oilgas"],
+ "Kuching":["software","oilgas","hospitality"],"Miri":["oilgas","hospitality"],"Bintulu":["oilgas","logistics"],"Samarahan":["software"],
+ "Kota Kinabalu":["hospitality","software","logistics","healthcare"],"Sandakan":["agriculture","logistics"],"Tawau":["agriculture","hospitality"],
+ "Melaka Tengah":["semiconductor","hospitality","automotive"],"Seremban":["automotive","logistics","construction"],"Port Dickson":["hospitality"]
+};
+
+function hash(str){let h=1779033703^str.length;for(let i=0;i<str.length;i++){h=Math.imul(h^str.charCodeAt(i),3432918353);h=h<<13|h>>>19;}return(((h^=h>>>16)>>>0)/4294967296);}
+function aff(s,sec){return s.aff[sec]!=null?s.aff[sec]:0.22;}
+function hubMul(name,sector){for(const key in HUB){if(name.indexOf(key)>=0&&HUB[key].indexOf(sector)>=0)return 1.85;}return 1;}
+
+/* ---- state-level data ---- */
+const RAW={};
+STATES.forEach(s=>{RAW[s.id]={};SKILLS.forEach(k=>{
+  const base=Math.pow(s.scale,0.62)*(0.22+0.78*aff(s,k.sector));
+  const sb=(SUPPLY_BOOST[k.id]&&SUPPLY_BOOST[k.id][s.id])||1;
+  const db=(DEMAND_BOOST[k.id]&&DEMAND_BOOST[k.id][s.id])||1;
+  RAW[s.id][k.id]={s:base*(0.8+0.4*hash(s.id+k.id+"s"))*sb, d:base*(0.8+0.4*hash(s.id+k.id+"d"))*db};
+});});
+function aggRaw(s){let S=0,D=0;SKILLS.forEach(k=>{S+=RAW[s.id][k.id].s;D+=RAW[s.id][k.id].d;});return{s:S,d:D};}
+const NORM={};STATES.forEach(s=>NORM[s.id]={});
+(function(){["all",...SKILLS.map(k=>k.id)].forEach(kid=>{let ms=0,md=0;
+  STATES.forEach(s=>{const r=kid==="all"?aggRaw(s):RAW[s.id][kid];ms=Math.max(ms,r.s);md=Math.max(md,r.d);});
+  STATES.forEach(s=>{const r=kid==="all"?aggRaw(s):RAW[s.id][kid];NORM[s.id][kid]={s:Math.round(r.s/ms*100),d:Math.round(r.d/md*100)};});});})();
+function cell(sid,kid){const n=NORM[sid][kid];return{supply:n.s,demand:n.d,gap:n.d-n.s};}
+
+/* ---- district-level data (modeled within state) ---- */
+const DCACHE={};
+function draw1(sid,d,kid){const s=STATES.find(x=>x.id===sid);const sec=SKILLS.find(k=>k.id===kid).sector;const a=aff(s,sec);
+  return {s:(0.5+0.9*hash(d.id+kid+"s"))*(0.30+0.70*a),
+          d:(0.5+0.9*hash(d.id+kid+"d"))*(0.30+0.70*a)*hubMul(d.name,sec)};}
+function distCells(sid,kid){
+  const key=sid+"|"+kid;if(DCACHE[key])return DCACHE[key];
+  const ds=DGEO.states[sid].districts;
+  const raw=ds.map(d=>{let S=0,D=0;if(kid==="all"){SKILLS.forEach(k=>{const r=draw1(sid,d,k.id);S+=r.s;D+=r.d;});}
+    else{const r=draw1(sid,d,kid);S=r.s;D=r.d;}return{d,S,D};});
+  const ms=Math.max(...raw.map(r=>r.S))||1, md=Math.max(...raw.map(r=>r.D))||1;
+  const res={};raw.forEach(r=>{const su=Math.round(r.S/ms*100),de=Math.round(r.D/md*100);
+    res[r.d.id]={supply:su,demand:de,gap:de-su,name:r.d.name};});
+  DCACHE[key]=res;return res;
+}
+
+/* ---- view state ---- */
+let mode="overlay",skill="all",selected=null,home=null,query="",level="nation",activeState=null,selDist=null;
+try{const sv=localStorage.getItem("jkl");if(sv){const o=JSON.parse(sv);if(o.mode)mode=o.mode;}}catch(e){}
+function persist(){try{localStorage.setItem("jkl",JSON.stringify({mode}));}catch(e){}}
+
+/* ---- colours ---- */
+function cssv(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim();}
+function toRgb(h){h=h.replace("#","");if(h.length===3)h=h.split("").map(c=>c+c).join("");return[parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)];}
+function toHex(a){return"#"+a.map(x=>Math.max(0,Math.min(255,Math.round(x))).toString(16).padStart(2,"0")).join("");}
+function mix(c1,c2,t){const a=toRgb(c1),b=toRgb(c2);return toHex([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t]);}
+function colorFromCell(c){
+  if(mode==="skills")  return mix(cssv("--supply-lo"),cssv("--supply"),Math.max(.12,c.supply/100));
+  if(mode==="industry")return mix(cssv("--demand-lo"),cssv("--demand"),Math.max(.12,c.demand/100));
+  const g=c.gap/100;return g>=0?mix(cssv("--neutral"),cssv("--pos"),Math.max(.06,g)):mix(cssv("--neutral"),cssv("--neg"),Math.max(.06,-g));
+}
+
+/* ---- zoom ---- */
+const map=document.getElementById("map");
+let curVB=[0,0,GEO.w,GEO.h];
+function setVB(v){curVB=v;map.setAttribute("viewBox",`${v[0].toFixed(1)} ${v[1].toFixed(1)} ${v[2].toFixed(1)} ${v[3].toFixed(1)}`);}
+setVB(curVB);
+function tweenVB(to,dur){if(reduceMotion){setVB(to);return;}const from=curVB.slice();const t0=performance.now();
+  (function step(t){let p=Math.min(1,(t-t0)/dur);p=p<.5?2*p*p:1-Math.pow(-2*p+2,2)/2;
+    setVB(from.map((v,i)=>v+(to[i]-v)*p));if(p<1)requestAnimationFrame(step);})(performance.now());}
+function stateVB(sid){const b=(DGEO.states[sid]&&DGEO.states[sid].bbox)||[0,0,GEO.w,GEO.h];
+  let [x0,y0,x1,y1]=b;const pad=Math.max(x1-x0,y1-y0)*0.12;x0-=pad;y0-=pad;x1+=pad;y1+=pad;
+  const ar=GEO.w/GEO.h;let bw=x1-x0,bh=y1-y0;if(bw/bh>ar)bh=bw/ar;else bw=bh*ar;
+  const cx=(x0+x1)/2,cy=(y0+y1)/2;return[cx-bw/2,cy-bh/2,bw,bh];}
+
+function drill(sid){if(!DGEO.states[sid]||!DGEO.states[sid].districts.length)return;
+  activeState=sid;level="district";selected=sid;selDist=null;render();tweenVB(stateVB(sid),520);}
+function goNation(){level="nation";activeState=null;selDist=null;render();tweenVB([0,0,GEO.w,GEO.h],520);}
+
+/* ---- render map ---- */
+function buildMap(){
+  const q=query.trim().toLowerCase();
+  let svg=`<rect class="sea" x="0" y="0" width="${GEO.w}" height="${GEO.h}" rx="12"/>`;
+  if(level==="nation"){
+    svg+=`<text class="searegion" x="${(GEO.w*0.52).toFixed(0)}" y="${(GEO.h*0.60).toFixed(0)}" text-anchor="middle">LAUT CHINA SELATAN</text>`;
+    STATES.forEach(s=>{const g=GEO.states[s.id];if(!g)return;const c=cell(s.id,skill);
+      const match=!q||s.name.toLowerCase().includes(q)||s.id.toLowerCase()===q;
+      const cls=["state"];if(selected===s.id)cls.push("sel");if(home===s.id)cls.push("home");if(!match)cls.push("dim");
+      svg+=`<path class="${cls.join(' ')}" d="${g.path}" fill="${colorFromCell(c)}" data-id="${s.id}" tabindex="0"></path>`;});
+    STATES.forEach(s=>{const g=GEO.states[s.id];if(!g)return;const o=LABEL_OFF[s.id]||{dx:0,dy:0};
+      svg+=`<text class="state-label" x="${(g.cx+o.dx).toFixed(1)}" y="${(g.cy+o.dy+3).toFixed(1)}" text-anchor="middle">${s.id}</text>`;});
+  }else{
+    STATES.forEach(s=>{if(s.id===activeState)return;const g=GEO.states[s.id];if(!g)return;
+      svg+=`<path class="state-context" d="${g.path}" data-drill="${s.id}"></path>`;});
+    const dc=distCells(activeState,skill),ds=DGEO.states[activeState].districts;
+    ds.forEach(d=>{const c=dc[d.id];const match=!q||d.name.toLowerCase().includes(q);
+      const cls=["district"];if(selDist===d.id)cls.push("sel");if(!match)cls.push("dim");
+      svg+=`<path class="${cls.join(' ')}" d="${d.path}" fill="${colorFromCell(c)}" data-dist="${d.id}" tabindex="0"></path>`;});
+    svg+=`<path class="active-outline" d="${GEO.states[activeState].path}"/>`;
+    if(ds.length<=16){const bw=stateVB(activeState)[2];const LS=(bw*0.021);const SW=(LS*0.22).toFixed(2);
+      ds.forEach(d=>{svg+=`<text class="state-label" style="font-size:${LS.toFixed(2)}px;stroke-width:${SW}px" x="${d.cx}" y="${(d.cy+LS*0.33).toFixed(1)}" text-anchor="middle">${d.name}</text>`;});}
+  }
+  map.innerHTML=svg;
+  map.querySelectorAll(".state").forEach(n=>{
+    n.addEventListener("click",()=>{selected=n.dataset.id;render();});
+    n.addEventListener("dblclick",()=>drill(n.dataset.id));
+    n.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();drill(n.dataset.id);}});});
+  map.querySelectorAll("[data-drill]").forEach(n=>n.addEventListener("click",()=>drill(n.dataset.drill)));
+  map.querySelectorAll(".district").forEach(n=>{const pick=()=>{selDist=n.dataset.dist;render();};
+    n.addEventListener("click",pick);n.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();pick();}});});
+}
+
+function buildCrumb(){const el=document.getElementById("crumb");
+  if(level==="nation"){el.style.display="none";return;}
+  const s=STATES.find(x=>x.id===activeState);el.style.display="flex";
+  el.innerHTML=`<a id="crumbHome">← Malaysia</a><span class="sep">›</span><span class="cur">${s.name}</span>`;
+  document.getElementById("crumbHome").addEventListener("click",goNation);}
+
+function buildLegend(){const el=document.getElementById("legend");el.className="legend";
+  if(mode==="overlay"){
+    el.innerHTML=`<div class="ltitle">The gap</div>
+      <div class="bar" style="background:linear-gradient(90deg,${cssv("--neg")},${cssv("--neutral")},${cssv("--pos")})"></div>
+      <div class="lrow"><span>Oversupply</span><span>Balanced</span><span>Shortage</span></div>`;
+  }else{const hi=mode==="skills"?cssv("--supply"):cssv("--demand");const lo=mode==="skills"?cssv("--supply-lo"):cssv("--demand-lo");
+    el.innerHTML=`<div class="ltitle">${mode==="skills"?"Supply index":"Demand index"}</div>
+      <div class="bar" style="background:linear-gradient(90deg,${lo},${hi})"></div>
+      <div class="lrow"><span>Low</span><span>High</span></div>`;}
+}
+
+function buildStory(){}
+
+function buildPanel(){
+  const el=document.getElementById("panel");
+  const back=level==="district"?`<button class="backbtn" id="backBtn">← Back to Malaysia</button>`:"";
+  if(level==="nation"){
+    if(!selected){el.innerHTML=`<h2>Pick a state</h2><p class="sub">Tap any state, or double-click to zoom into its districts.</p>
+      <div class="verdict">This panel shows supply, demand and the gap for the selected skill — plus the strongest openings and a sample training pathway.</div>`;return;}
+    const s=STATES.find(x=>x.id===selected),c=cell(selected,skill);const skName=skill==="all"?"all skills":SKILLS.find(k=>k.id===skill).name;
+    const gaps=SKILLS.map(k=>({k,gap:cell(selected,k.id).gap})).sort((a,b)=>b.gap-a.gap);const top=gaps.filter(g=>g.gap>0).slice(0,2);
+    el.innerHTML=stateBody(s,c,skName,top)+`<button class="drillbtn" id="drillBtn">Zoom into ${s.name}’s districts →</button>`;
+    const db=document.getElementById("drillBtn");if(db)db.addEventListener("click",()=>drill(s.id));
+    return;
+  }
+  // district level
+  if(!selDist){const s=STATES.find(x=>x.id===activeState);
+    el.innerHTML=`${back}<h2>${s.name}</h2><p class="sub">Pick a district on the map or in the list.</p>
+      <div class="verdict">Zoomed to district level. District figures are modeled within ${s.name} — hiring hubs show as shortages, outer districts as oversupply.</div>`;
+    wireBack();return;}
+  const dc=distCells(activeState,skill)[selDist];const skName=skill==="all"?"all skills":SKILLS.find(k=>k.id===skill).name;
+  const gaps=SKILLS.map(k=>({k,gap:distCells(activeState,k.id)[selDist].gap})).sort((a,b)=>b.gap-a.gap);const top=gaps.filter(g=>g.gap>0).slice(0,2);
+  el.innerHTML=back+distBody(dc,skName,top,STATES.find(x=>x.id===activeState).name);
+  wireBack();
+}
+function wireBack(){const b=document.getElementById("backBtn");if(b)b.addEventListener("click",goNation);}
+
+function verdictBlock(c,skName,place){
+  if(c.gap>=12)return{cls:"op",html:`<b>Opportunity zone.</b> Demand for ${skName} runs ahead of local supply in ${place} — strong openings for those who train up.`};
+  if(c.gap<=-12)return{cls:"ov",html:`<b>Oversupply.</b> More talent is trained than hired locally for ${skName} in ${place}. Surface relocation routes or adjacent in-demand skills.`};
+  return{cls:"",html:`<b>Roughly balanced.</b> Supply and demand for ${skName} track each other in ${place}.`};}
+function statGrid(c){return `<div class="stat3">
+    <div class="stat"><div class="k">Supply</div><div class="v supply">${c.supply}</div></div>
+    <div class="stat"><div class="k">Demand</div><div class="v demand">${c.demand}</div></div>
+    <div class="stat"><div class="k">Gap</div><div class="v ${c.gap>=0?'pos':'neg'}">${c.gap>0?'+':''}${c.gap}</div></div></div>`;}
+function openings(top){return top.length?`<div class="tvet" style="margin-top:12px"><b>Biggest openings:</b> ${top.map(t=>t.k.name+" (+"+t.gap+")").join(", ")}.</div>`
+    :`<div class="tvet" style="margin-top:12px">No strong shortage skills — demand sits at or below supply.</div>`;}
+function stateBody(s,c,skName,top){const v=verdictBlock(c,skName,s.name);
+  let tvet="";if(c.gap>=12){const k=skill==="all"?(top[0]&&top[0].k):SKILLS.find(x=>x.id===skill);if(k)tvet=`<div class="tvet"><b>Suggested pathway:</b> ${k.tvet}.</div>`;}
+  return `<h2>${s.name}</h2><p class="sub">${skName}${home===s.id?" · you are here":""}</p>${statGrid(c)}<div class="verdict ${v.cls}">${v.html}</div>${tvet}${openings(top)}`;}
+function distBody(c,skName,top,stateName){const v=verdictBlock(c,skName,c.name);
+  let tvet="";if(c.gap>=12){const k=skill==="all"?(top[0]&&top[0].k):SKILLS.find(x=>x.id===skill);if(k)tvet=`<div class="tvet"><b>Suggested pathway:</b> ${k.tvet}.</div>`;}
+  return `<h2>${c.name}</h2><p class="sub">${stateName} · ${skName}</p>${statGrid(c)}<div class="verdict ${v.cls}">${v.html}</div>${tvet}${openings(top)}`;}
+
+function buildList(){
+  const el=document.getElementById("ranklist");const q=query.trim().toLowerCase();
+  const key=mode==="skills"?"supply":mode==="industry"?"demand":"gap";
+  let rows,clickAttr;
+  if(level==="nation"){rows=STATES.map(s=>({id:s.id,name:s.name,c:cell(s.id,skill),cur:selected===s.id}));
+    if(q)rows=rows.filter(r=>r.name.toLowerCase().includes(q)||r.id.toLowerCase()===q);
+    document.getElementById("rankTitle").textContent=mode==="overlay"?"Opportunity zones":mode==="skills"?"Supply ranking":"Demand ranking";
+    document.getElementById("rankCount").textContent=skill==="all"?"All skills · states":SKILLS.find(k=>k.id===skill).name;
+    clickAttr="data-id";
+  }else{const dc=distCells(activeState,skill);rows=DGEO.states[activeState].districts.map(d=>({id:d.id,name:d.name,c:dc[d.id],cur:selDist===d.id}));
+    if(q)rows=rows.filter(r=>r.name.toLowerCase().includes(q));
+    document.getElementById("rankTitle").textContent=STATES.find(x=>x.id===activeState).name+" · districts";
+    document.getElementById("rankCount").textContent=skill==="all"?"All skills":SKILLS.find(k=>k.id===skill).name;
+    clickAttr="data-dist";}
+  rows.sort((a,b)=>b.c[key]-a.c[key]);
+  el.innerHTML=rows.map(r=>{const v=r.c[key];let fill;
+    if(mode==="overlay"){const half=Math.min(50,Math.abs(v)/100*50);fill=v>=0?`left:50%;width:${half}%;background:${cssv("--pos")}`:`right:50%;width:${half}%;background:${cssv("--neg")}`;}
+    else fill=`left:0;width:${v}%;background:${mode==="skills"?cssv("--supply"):cssv("--demand")}`;
+    const mid=mode==="overlay"?`<div class="div-mid"></div>`:"";const valtxt=mode==="overlay"?(v>0?"+"+v:v):v;
+    return `<div class="row${r.cur?' active':''}" ${clickAttr}="${r.id}"><span class="nm">${r.name}</span><span class="track">${mid}<span class="fill" style="${fill}"></span></span><span class="val">${valtxt}</span></div>`;
+  }).join("")||`<p class="sub" style="padding:8px">No matches for “${query}”.</p>`;
+  el.querySelectorAll(".row").forEach(row=>row.addEventListener("click",()=>{
+    const rid=level==="nation"?row.getAttribute("data-id"):row.getAttribute("data-dist");
+    if(level==="nation")selected=rid;else selDist=rid;
+    if(view==="3d"){flyTo(rid);} render();}));
+}
+
+function render(){
+  if(view==="2d"){
+    document.getElementById("stage2d").style.display="block";
+    document.getElementById("stage3d").style.display="none";
+    buildCrumb(); buildMap(); buildLegend();
+  }else{
+    document.getElementById("stage2d").style.display="none";
+    document.getElementById("stage3d").style.display="block";
+    document.getElementById("crumb").style.display="none";
+    ensure3D(); updateColors3D(); buildColumns(); buildLegend3D(); resize3D();
+  }
+  buildSidebar();
+}
+
+/* ---- controls ---- */
+const skillSel=document.getElementById("skill");
+skillSel.innerHTML=`<option value="all">All skills</option>`+SKILLS.map(k=>`<option value="${k.id}">${k.name}</option>`).join("");
+skillSel.value=skill;skillSel.addEventListener("change",()=>{skill=skillSel.value;render();});
+document.querySelectorAll(".mode").forEach(b=>{b.setAttribute("aria-pressed",String(b.dataset.mode===mode));
+  b.addEventListener("click",()=>{mode=b.dataset.mode;document.querySelectorAll(".mode").forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.mode===mode)));persist();render();});});
+document.getElementById("theme").addEventListener("click",()=>{const cur=document.documentElement.getAttribute("data-theme");
+  document.documentElement.setAttribute("data-theme",cur==="light"?"dark":"light");render();});
+
+
+/* ====================== 3D view ====================== */
+let view="3d", three={}, lod3d="state", tween3d=null;
+const SKILLCOLORS={semi:"#3b82f6",soft:"#22d3ee",media:"#8b5cf6",logi:"#f59e0b",auto:"#ec4899",oil:"#ef4444",hosp:"#10b981",health:"#eab308",cons:"#94a3b8",agri:"#84cc16"};
+const S3=100/GEO.w, CX3=GEO.w/2, CY3=GEO.h/2;
+const wx=x=>(x-CX3)*S3, wz=y=>(y-CY3)*S3;
+const MAXH=22, FIXEDH=4.2, BASE_Y=0.66, SWITCH_IN=38, SWITCH_OUT=54;
+const DMAP={}; Object.keys(DGEO.states).forEach(sid=>DGEO.states[sid].districts.forEach(d=>DMAP[d.id]={sid,d}));
+function parseRings(d){const r=[];d.split("M").filter(Boolean).forEach(sp=>{sp=sp.replace(/Z$/,"");
+  const pts=sp.split("L").map(t=>{const a=t.split(",");return{x:+a[0],y:+a[1]};}).filter(p=>isFinite(p.x)&&isFinite(p.y));
+  if(pts.length>=3)r.push(pts);});return r;}
+function seaColor(){return cssv("--sea");}
+function landColor(){return cssv("--surface-2");}
+function borderCol(){return cssv("--ink-faint");}
+function ensure3D(){if(three.renderer)return;init3D(document.getElementById("scene3d"));}
+function parentOf(rid){return rid.indexOf("-")>=0?rid.split("-")[0]:rid;}
+function centroidOf(rid){return rid.indexOf("-")>=0?DMAP[rid].d:GEO.states[rid];}
+function rawSkillVal(rid,kid,measure){ if(rid.indexOf("-")>=0){return draw1(DMAP[rid].sid,DMAP[rid].d,kid)[measure];} return RAW[rid][kid][measure]; }
+function regionCell(rid){ if(rid.indexOf("-")>=0){return distCells(DMAP[rid].sid,skill)[rid];} return cell(rid,skill); }
+function regionSkillGap(rid,kid){ return rid.indexOf("-")>=0? distCells(DMAP[rid].sid,kid)[rid].gap : cell(rid,kid).gap; }
+function regionName(rid){ return rid.indexOf("-")>=0?DMAP[rid].d.name:STATES.find(s=>s.id===rid).name; }
+
+function ringLine(ring,y,opacity){const pts=ring.map(p=>new THREE.Vector3(wx(p.x),y,wz(p.y)));
+  const geo=new THREE.BufferGeometry().setFromPoints(pts);
+  return new THREE.LineLoop(geo,new THREE.LineBasicMaterial({color:borderCol(),transparent:true,opacity}));}
+function unitPrismFor(path){const shapes=parseRings(path).map(r=>new THREE.Shape(r.map(p=>new THREE.Vector2(wx(p.x),-wz(p.y)))));
+  const g=new THREE.ExtrudeGeometry(shapes,{depth:1,bevelEnabled:false}); g.rotateX(-Math.PI/2);
+  g.computeBoundingBox(); g.translate(0,-g.boundingBox.min.y,0); return g;}
+function cachePrism(rid){ if(three.prismCache[rid])return three.prismCache[rid];
+  const path = rid.indexOf("-")>=0?DMAP[rid].d.path:GEO.states[rid].path;
+  return three.prismCache[rid]=unitPrismFor(path); }
+
+function updateColors3D(){if(!three.renderer)return;three.renderer.setClearColor(cssv("--bg"),1);
+  three.landMat.color.set(landColor());three.sea.material.color.set(seaColor());
+  [three.stateBorders,three.districtBorders].forEach(g=>{if(g)g.children.forEach(l=>l.material.color.set(borderCol()));});
+  if(three.labelCache){Object.values(three.labelCache).forEach(sp=>{if(sp.material.map)sp.material.map.dispose();sp.material.dispose();});three.labelCache={};clearLabelGroup();}}
+
+function init3D(container){
+  const w=container.clientWidth||900, h=container.clientHeight||520;
+  const scene=new THREE.Scene();
+  const camera=new THREE.PerspectiveCamera(50,w/h,0.1,3000); camera.position.set(0,105,138);
+  const renderer=new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
+  renderer.setSize(w,h); renderer.setClearColor(cssv("--bg"),1);
+  container.appendChild(renderer.domElement);
+  scene.add(new THREE.AmbientLight(0xffffff,0.82));
+  const d1=new THREE.DirectionalLight(0xffffff,0.7); d1.position.set(45,120,60); scene.add(d1);
+  const d2=new THREE.DirectionalLight(0xffffff,0.22); d2.position.set(-60,50,-50); scene.add(d2);
+  const sea=new THREE.Mesh(new THREE.PlaneGeometry(500,320), new THREE.MeshBasicMaterial({color:seaColor()}));
+  sea.rotation.x=-Math.PI/2; sea.position.y=-0.25; scene.add(sea);
+  const plate=new THREE.Group();
+  const landMat=new THREE.MeshStandardMaterial({color:landColor(),roughness:0.95,metalness:0});
+  Object.values(GEO.states).forEach(g=>{parseRings(g.path).forEach(r=>{
+    const shape=new THREE.Shape(r.map(p=>new THREE.Vector2(wx(p.x),-wz(p.y))));
+    const geo=new THREE.ExtrudeGeometry(shape,{depth:0.55,bevelEnabled:false}); geo.rotateX(-Math.PI/2);
+    plate.add(new THREE.Mesh(geo,landMat));});});
+  scene.add(plate);
+  const sb=new THREE.Group();
+  Object.values(GEO.states).forEach(g=>parseRings(g.path).forEach(r=>sb.add(ringLine(r,0.60,0.9)))); scene.add(sb);
+  const dbg=new THREE.Group(); dbg.visible=false;
+  Object.values(DGEO.states).forEach(st=>st.districts.forEach(d=>parseRings(d.path).forEach(r=>dbg.add(ringLine(r,0.62,0.5))))); scene.add(dbg);
+  const cols=new THREE.Group(); scene.add(cols);
+  const labelGroup=new THREE.Group(); scene.add(labelGroup);
+  const controls=new THREE.OrbitControls(camera,renderer.domElement);
+  controls.enableDamping=true; controls.dampingFactor=0.08;
+  controls.enablePan=true; controls.screenSpacePanning=true; controls.panSpeed=0.9;
+  controls.minDistance=24; controls.maxDistance=320; controls.maxPolarAngle=Math.PI*0.49; controls.target.set(0,2,0);
+  const mats={}; SKILLS.forEach(k=>mats[k.id]=new THREE.MeshStandardMaterial({color:SKILLCOLORS[k.id],roughness:0.55,metalness:0.05}));
+  const vcMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.6,metalness:0.05});
+  const pickMat=new THREE.MeshBasicMaterial({colorWrite:false,depthWrite:false});
+  three={scene,camera,renderer,controls,cols,labelGroup,plate,landMat,sea,mats,vcMat,pickMat,container,prismCache:{},labelCache:{},topY:null,
+    stateBorders:sb,districtBorders:dbg,raycaster:new THREE.Raycaster(),pick:[],dx:0,dy:0};
+  const dom=renderer.domElement;
+  dom.addEventListener("pointermove",onHover);
+  dom.addEventListener("pointerdown",e=>{three.dx=e.clientX;three.dy=e.clientY;});
+  dom.addEventListener("pointerup",onUp);
+  dom.addEventListener("pointerleave",()=>{document.getElementById("tip3d").style.display="none";});
+  if(window.ResizeObserver){new ResizeObserver(resize3D).observe(container);}
+  window.addEventListener("resize",resize3D);
+  animate();
+}
+
+function updateBorders(){ if(three.stateBorders)three.stateBorders.visible=true;
+  if(three.districtBorders)three.districtBorders.visible=(lod3d==="district"); }
+
+function listRegionIds(districts){
+  let ids=[];
+  if(!districts)ids=STATES.map(s=>s.id);
+  else STATES.forEach(s=>DGEO.states[s.id].districts.forEach(d=>ids.push(d.id)));
+  if(districts){ if(selDist)ids=ids.filter(i=>i===selDist); else if(selected)ids=ids.filter(i=>parentOf(i)===selected); }
+  else { if(selected)ids=ids.filter(i=>i===selected); }
+  return ids;
+}
+
+function roundRect(ctx,x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
+function makeLabelSprite(text){
+  const fs=46,pad=12; const cv=document.createElement("canvas"); const ctx=cv.getContext("2d");
+  ctx.font="700 "+fs+"px Inter, sans-serif"; const tw=ctx.measureText(text).width;
+  cv.width=Math.ceil(tw+pad*2); cv.height=fs+pad*2;
+  const c2=cv.getContext("2d"); c2.font="700 "+fs+"px Inter, sans-serif";
+  c2.fillStyle=cssv("--surface"); roundRect(c2,0,0,cv.width,cv.height,16); c2.fill();
+  c2.strokeStyle=cssv("--line"); c2.lineWidth=3; roundRect(c2,1.5,1.5,cv.width-3,cv.height-3,15); c2.stroke();
+  c2.fillStyle=cssv("--ink"); c2.textBaseline="middle"; c2.fillText(text,pad,cv.height/2);
+  const tex=new THREE.CanvasTexture(cv); tex.anisotropy=2;
+  const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,depthTest:false,transparent:true}));
+  sp.userData.aspect=cv.width/cv.height; sp.scale.set(cv.width/cv.height,1,1); return sp;
+}
+
+function clearCols(){const cols=three.cols;
+  for(let i=cols.children.length-1;i>=0;i--){const ch=cols.children[i];
+    if(ch.geometry&&!ch.isSprite)ch.geometry.dispose();
+    if(ch.isSprite&&ch.material){if(ch.material.map)ch.material.map.dispose();ch.material.dispose();}
+    cols.remove(ch);} three.pick=[];}
+
+function buildColumns(){
+  if(!three.cols)return;
+  clearCols();
+  const districts = lod3d==="district";
+  const ids = listRegionIds(districts);
+  const supplyDemandComp = (skill==="all" && (mode==="skills"||mode==="industry"));
+  const gapComp = (skill==="all" && mode==="overlay");
+  const topY={};
+  if(supplyDemandComp){
+    const measure = mode==="skills"?"s":"d";
+    const data = ids.map(rid=>{const vals=SKILLS.map(k=>rawSkillVal(rid,k.id,measure));return{rid,vals,total:vals.reduce((a,b)=>a+b,0)};});
+    const maxTotal=Math.max(1e-6,...data.map(d=>d.total));
+    const scaleH=MAXH/maxTotal;
+    const seg={};
+    data.forEach(d=>{const order=d.vals.map((v,si)=>({si,v})).sort((a,b)=>a.v-b.v); // ascending -> largest ends on top
+      let y=BASE_Y; const m=new Array(SKILLS.length);
+      order.forEach(o=>{const h=Math.max(o.v*scaleH,0.0001); m[o.si]={y,h}; y+=h;});
+      seg[d.rid]=m; topY[d.rid]=y;});
+    SKILLS.forEach((k,si)=>{
+      const geos=[];
+      data.forEach(d=>{const s=seg[d.rid][si]; const g=cachePrism(d.rid).clone(); g.scale(1,s.h,1); g.translate(0,s.y,0); geos.push(g);});
+      if(geos.length){const merged=THREE.BufferGeometryUtils.mergeBufferGeometries(geos);
+        three.cols.add(new THREE.Mesh(merged,three.mats[k.id]));}
+    });
+  }else if(gapComp){
+    const data=ids.map(rid=>{const gaps=SKILLS.map(k=>regionSkillGap(rid,k.id));
+      return{rid,gaps,totalAbs:gaps.reduce((a,b)=>a+Math.abs(b),0)};});
+    const maxAbs=Math.max(1e-6,...data.map(d=>d.totalAbs));
+    const scaleH=MAXH/maxAbs;
+    const neutral=new THREE.Color(cssv("--neutral"));
+    const geos=[];
+    data.forEach(d=>{
+      const order=d.gaps.map((g,si)=>({si,g,abs:Math.abs(g)})).sort((a,b)=>a.abs-b.abs); // ascending -> largest on top
+      let y=BASE_Y;
+      order.forEach(o=>{const hh=Math.max(o.abs*scaleH,0.0001);
+        const g=cachePrism(d.rid).clone(); g.scale(1,hh,1); g.translate(0,y,0); y+=hh;
+        const col=new THREE.Color(SKILLCOLORS[SKILLS[o.si].id]); if(o.g<0)col.lerp(neutral,0.6);
+        const n=g.attributes.position.count; const arr=new Float32Array(n*3);
+        for(let i=0;i<n;i++){arr[3*i]=col.r;arr[3*i+1]=col.g;arr[3*i+2]=col.b;}
+        g.setAttribute("color",new THREE.BufferAttribute(arr,3)); geos.push(g);});
+      topY[d.rid]=Math.max(y,BASE_Y+0.4);});
+    if(geos.length){const merged=THREE.BufferGeometryUtils.mergeBufferGeometries(geos);three.cols.add(new THREE.Mesh(merged,three.vcMat));}
+  }else{
+    const geos=[];
+    ids.forEach(rid=>{const c=regionCell(rid);const col=new THREE.Color(colorFromCell(c));
+      const g=cachePrism(rid).clone(); g.scale(1,FIXEDH,1); g.translate(0,BASE_Y,0);
+      const n=g.attributes.position.count; const arr=new Float32Array(n*3);
+      for(let i=0;i<n;i++){arr[3*i]=col.r;arr[3*i+1]=col.g;arr[3*i+2]=col.b;}
+      g.setAttribute("color",new THREE.BufferAttribute(arr,3)); geos.push(g); topY[rid]=BASE_Y+FIXEDH;});
+    if(geos.length){const merged=THREE.BufferGeometryUtils.mergeBufferGeometries(geos);
+      three.cols.add(new THREE.Mesh(merged,three.vcMat));}
+  }
+  // invisible pick prisms
+  ids.forEach(rid=>{const hh=Math.max((topY[rid]||(BASE_Y+FIXEDH))-BASE_Y,2.5);
+    const g=cachePrism(rid).clone(); g.scale(1,hh,1); g.translate(0,BASE_Y,0);
+    const mesh=new THREE.Mesh(g,three.pickMat); mesh.userData.rid=rid; three.cols.add(mesh); three.pick.push(mesh);});
+  three.topY=topY; updateLabels();
+  updateBorders(); updateHUD();
+}
+
+function clearLabelGroup(){const g=three.labelGroup;if(!g)return;for(let i=g.children.length-1;i>=0;i--)g.remove(g.children[i]);}
+function getLabel(id){if(three.labelCache[id])return three.labelCache[id];const sp=makeLabelSprite(regionName(id));three.labelCache[id]=sp;return sp;}
+function updateLabels(){
+  if(!three.labelGroup||!three.topY)return;
+  clearLabelGroup();
+  const districts = lod3d==="district";
+  const ids = listRegionIds(districts);
+  let chosen;
+  if(!districts){ chosen = ids; }
+  else{
+    const t=three.controls.target; const dist=three.camera.position.distanceTo(t);
+    const R=Math.max(12,Math.min(46,dist*0.55));
+    chosen = ids.map(id=>{const c=centroidOf(id);const dx=wx(c.cx)-t.x,dz=wz(c.cy)-t.z;return{id,d2:dx*dx+dz*dz};})
+      .filter(o=>o.d2<=R*R).sort((a,b)=>a.d2-b.d2).slice(0,14).map(o=>o.id);
+  }
+  const dist=three.camera.position.distanceTo(three.controls.target);
+  const baseH = districts? 1.5 : 3.2;
+  const worldH = Math.max(0.3, Math.min(7, baseH*Math.pow(dist/110,1.25)));
+  const yOff = districts? 0.9 : 1.5;
+  chosen.forEach(id=>{const sp=getLabel(id);const c=centroidOf(id);
+    sp.scale.set(worldH*sp.userData.aspect, worldH, 1);
+    sp.position.set(wx(c.cx),(three.topY[id]||(BASE_Y+FIXEDH))+yOff,wz(c.cy));three.labelGroup.add(sp);});
+}
+function updateHUD(){const el=document.getElementById("hud3d");if(!el)return;
+  const stacked=(skill==="all");
+  const ml=mode==="skills"?"Supply":mode==="industry"?"Demand":"Gap";
+  const enc=!stacked?"colour = value":(mode==="overlay"?"height = total gap · colour = skill":"height = total · colour = skill");
+  const iso=(selDist||selected)?" · isolated":"";
+  el.innerHTML=`<b>${lod3d==="district"?"Districts":"States"}</b> · ${ml} · ${skill==="all"?"all skills":SKILLS.find(k=>k.id===skill).name}<br><span style="font-weight:500;font-size:11px">${enc}${iso}</span>`;}
+
+function buildLegend3D(){const el=document.getElementById("legend");if(!el)return;el.className="legend";
+  const stacked=(skill==="all");
+  const hint="";
+  if(stacked){
+    const items=SKILLS.map(k=>`<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px"><span style="width:10px;height:10px;border-radius:2px;background:${SKILLCOLORS[k.id]};display:inline-block"></span>${k.name}</span>`).join("");
+    const title=mode==="overlay"?"Gap composition":(mode==="skills"?"Supply composition":"Demand composition");
+    const extra=mode==="overlay"?`<div class="lhint">Bright = shortage · dim = oversupply · height = total gap.</div>`:"";
+    const sortNote=`<div class="lhint">Largest component on top.</div>`;
+    el.innerHTML=`<span class="ltitle">${title}</span>${items}${extra}${sortNote}${hint}`;
+  }else if(mode==="overlay"){
+    el.innerHTML=`<span class="ltitle">The gap</span><div class="bar" style="background:linear-gradient(90deg,${cssv("--neg")},${cssv("--neutral")},${cssv("--pos")})"></div><div class="lrow"><span>Oversupply</span><span>Balanced</span><span>Shortage</span></div>${hint}`;
+  }else{const hi=mode==="skills"?cssv("--supply"):cssv("--demand");const lo=mode==="skills"?cssv("--supply-lo"):cssv("--demand-lo");
+    el.innerHTML=`<span class="ltitle">${mode==="skills"?"Supply":"Demand"} · ${SKILLS.find(k=>k.id===skill).name}</span><div class="bar" style="background:linear-gradient(90deg,${lo},${hi})"></div><div class="lrow"><span>Low</span><span>High</span></div>${hint}`;}
+}
+
+function ndc(e){const r=three.renderer.domElement.getBoundingClientRect();return {x:((e.clientX-r.left)/r.width)*2-1,y:-((e.clientY-r.top)/r.height)*2+1};}
+function raycastAt(e){const n=ndc(e);three.raycaster.setFromCamera(n,three.camera);
+  const hits=three.raycaster.intersectObjects(three.pick,false);
+  if(!hits.length)return null;return hits[0].object.userData.rid;}
+function onUp(e){const moved=Math.abs(e.clientX-three.dx)+Math.abs(e.clientY-three.dy);
+  if(moved<6){const rid=raycastAt(e);
+    if(rid)selectRegion(rid);
+    else if(selected||selDist){selected=null;selDist=null;level="nation";activeState=null;render();}}}
+function selectRegion(rid){
+  if(rid.indexOf("-")>=0){const sid=rid.split("-")[0];activeState=sid;level="district";selDist=rid;selected=sid;}
+  else{selected=rid;level="nation";activeState=null;selDist=null;}
+  render();
+}
+function onHover(e){const rid=raycastAt(e);
+  if(!rid){hideHoverTip();three.renderer.domElement.style.cursor="grab";return;}
+  three.renderer.domElement.style.cursor="pointer"; showHoverTip(e,rid);}
+
+function flyTo(rid){
+  if(!three.controls)return;
+  const c=centroidOf(rid); const dist=rid.indexOf("-")>=0?28:44;
+  const tgt=new THREE.Vector3(wx(c.cx),2,wz(c.cy));
+  const dir=three.camera.position.clone().sub(three.controls.target).normalize();
+  const camTo=tgt.clone().add(dir.multiplyScalar(dist));
+  if(reduceMotion){three.controls.target.copy(tgt);three.camera.position.copy(camTo);tween3d=null;return;}
+  tween3d={t0:performance.now(),dur:650,tFrom:three.controls.target.clone(),tTo:tgt,cFrom:three.camera.position.clone(),cTo:camTo};
+}
+function stepTween(){const tw=tween3d;let p=Math.min(1,(performance.now()-tw.t0)/tw.dur);p=p<.5?2*p*p:1-Math.pow(-2*p+2,2)/2;
+  three.controls.target.lerpVectors(tw.tFrom,tw.tTo,p);three.camera.position.lerpVectors(tw.cFrom,tw.cTo,p);
+  if(p>=1)tween3d=null;}
+function resize3D(){if(!three.renderer)return;const c=three.container;const w=c.clientWidth||900,h=c.clientHeight||520;
+  three.camera.aspect=w/h;three.camera.updateProjectionMatrix();three.renderer.setSize(w,h);}
+function animate(){requestAnimationFrame(animate);
+  if(view!=="3d"||!three.renderer)return;
+  if(tween3d)stepTween();
+  three.controls.update();
+  const dist=three.camera.position.distanceTo(three.controls.target);
+  if(lod3d==="state"&&dist<SWITCH_IN){lod3d="district";buildColumns();buildLegend3D();}
+  else if(lod3d==="district"&&dist>SWITCH_OUT){lod3d="state";buildColumns();buildLegend3D();}
+  const t=three.controls.target;
+  if(three.topY&&(!three._lu||Math.abs(dist-three._lu.d)>1.5||t.distanceTo(three._lu.t)>1.5)){three._lu={d:dist,t:t.clone()};updateLabels();}
+  three.renderer.render(three.scene,three.camera);
+}
+document.querySelectorAll(".vt").forEach(b=>b.addEventListener("click",()=>{
+  view=b.dataset.view;
+  document.querySelectorAll(".vt").forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.view===view)));
+  render();}));
+/* ==================== end 3D view ==================== */
+
+
+/* ====================== contextual sidebar ====================== */
+const COMPANIES={
+ semiconductor:["Intel Malaysia","Infineon","Inari Amertron","ViTrox","Greatech","Osram Opto","Micron"],
+ software:["Grab","GXBank","Setel","iPay88","MoneyLion","Fusionex","Aerodyne"],
+ digitalmedia:["Astro","Media Prima","Lemon Sky Studios","Les' Copaque","Primeworks","Lion Studios"],
+ logistics:["Pos Malaysia","GDex","J&T Express","Westports","MMC Logistics","DHL Malaysia"],
+ automotive:["Proton","Perodua","UMW Toyota","Honda Malaysia","Sime Darby Motors"],
+ oilgas:["Petronas","Shell Malaysia","Sapura Energy","Dialog Group","Bumi Armada"],
+ hospitality:["Genting","Shangri-La","Sunway Resort","YTL Hotels","Berjaya Hotels"],
+ healthcare:["KPJ Healthcare","IHH Pantai","Columbia Asia","Sunway Medical","BP Healthcare"],
+ construction:["Gamuda","IJM","Sunway Construction","WCT Holdings","MRCB"],
+ agriculture:["Sime Darby Plantation","FGV Holdings","IOI Corporation","KL Kepong"]
+};
+const INSTITUTIONS={
+ semiconductor:["Penang Skills Dev. Centre","German-Malaysian Institute","Politeknik Seberang Perai","British Malaysian Institute"],
+ software:["APU","HRD Corp bootcamps","Politeknik Kuala Lumpur","ADTEC Shah Alam"],
+ digitalmedia:["The One Academy","Multimedia University","IACT College","Politeknik (multimedia)"],
+ logistics:["ALAM Melaka","Netherlands Maritime Inst.","Politeknik (logistics)","MARA Skills"],
+ automotive:["ADTEC","IKBN","Politeknik (automotive)","Proton Academy"],
+ oilgas:["INSTEP","Univ. Teknologi PETRONAS","Kolej Kemahiran Tinggi MARA","Politeknik (O&G)"],
+ hospitality:["Taylor's Culinary","KDU Hospitality","IKBN Hospitality","Politeknik (tourism)"],
+ healthcare:["MARA Nursing College","Allied Health College","Politeknik (health)","KPJ Uni College"],
+ construction:["CIDB Academy","IKBN Construction","Politeknik (civil)","ABM"],
+ agriculture:["TVET Agropolitan","Politeknik (agro)","IKBN Agro","Univ. Putra extension"]
+};
+function sectorOf(kid){return SKILLS.find(k=>k.id===kid).sector;}
+function skillName3(kid){return SKILLS.find(k=>k.id===kid).name;}
+function entRow(name,kid,val){const col=SKILLCOLORS[kid];
+  return `<div class="sb-row2"><span class="n">${name}</span><span class="sec" style="color:${col};background:color-mix(in srgb,${col} 18%,transparent)">${skillName3(kid)}</span><span class="v">${val}</span></div>`;}
+function regionDisplayName(rid){ if(rid.indexOf("-")>=0){const sid=rid.split("-")[0];const d=DGEO.states[sid].districts.find(x=>x.id===rid);return (d?d.name:rid)+", "+STATES.find(s=>s.id===sid).name;} return STATES.find(s=>s.id===rid).name; }
+function cellFor(rid,kid){ return rid.indexOf("-")>=0? distCells(rid.split("-")[0],kid)[rid] : cell(rid,kid); }
+function pickN(pool,seed,n){ return (pool||[]).map(nm=>({nm,s:hash(seed+nm)})).sort((a,b)=>a.s-b.s).slice(0,Math.min(n,(pool||[]).length)).map(o=>o.nm); }
+function distribute(names,seed,total){ let it=names.map(nm=>({nm,w:0.45+hash(seed+nm+"w")})); const ws=it.reduce((s,i)=>s+i.w,0)||1;
+  it=it.map(i=>({nm:i.nm,count:Math.max(1,Math.round(total*i.w/ws))})); it.sort((a,b)=>b.count-a.count); return it; }
+function pieSVG(parts,size){ const R=size/2,cx=R,cy=R;let a0=-Math.PI/2;const total=parts.reduce((s,p)=>s+p.value,0)||1;let d="";
+  parts.forEach(p=>{if(p.value<=0)return;const f=p.value/total;const a1=a0+f*2*Math.PI;
+    if(f>0.9999){d+=`<circle cx="${cx}" cy="${cy}" r="${R}" fill="${p.color}"/>`;}
+    else{const x0=cx+R*Math.cos(a0),y0=cy+R*Math.sin(a0),x1=cx+R*Math.cos(a1),y1=cy+R*Math.sin(a1),lg=f>0.5?1:0;
+      d+=`<path d="M${cx},${cy} L${x0.toFixed(2)},${y0.toFixed(2)} A${R},${R} 0 ${lg} 1 ${x1.toFixed(2)},${y1.toFixed(2)} Z" fill="${p.color}"/>`;}
+    a0=a1;});
+  d+=`<circle cx="${cx}" cy="${cy}" r="${(R*0.54).toFixed(1)}" fill="${cssv("--surface")}"/>`;
+  return `<svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" style="display:block">${d}</svg>`; }
+function skillParts(rid,measure){ return SKILLS.map(k=>({label:k.name,kid:k.id,value:rawSkillVal(rid,k.id,measure),color:SKILLCOLORS[k.id]})).filter(p=>p.value>0).sort((a,b)=>b.value-a.value); }
+
+function gapBars(supply,demand){ const gap=demand-supply;
+  return `<div class="gapbars">
+    <div class="gapbar"><div class="lab"><span>Supply</span><span>${supply}</span></div><div class="tr"><div class="fl" style="width:${supply}%;background:${cssv("--supply")}"></div></div></div>
+    <div class="gapbar"><div class="lab"><span>Demand</span><span>${demand}</span></div><div class="tr"><div class="fl" style="width:${demand}%;background:${cssv("--demand")}"></div></div></div>
+    <div class="sb-total"><span>Gap (demand − supply)</span><span style="color:${gap>=0?cssv('--pos'):cssv('--neg')}">${gap>0?'+':''}${gap}</span></div></div>`; }
+function verdictText(gap,sk){ if(gap>=12)return{cls:"op",html:`<b>Opportunity zone.</b> Demand for ${sk} outstrips local supply — strong openings for those who train up.`};
+  if(gap<=-12)return{cls:"ov",html:`<b>Oversupply.</b> More ${sk} talent is trained than hired locally — consider relocation or adjacent in-demand skills.`};
+  return{cls:"",html:`<b>Roughly balanced.</b> Supply and demand for ${sk} track each other here.`}; }
+
+function demandContent(rid){
+  let html="";
+  if(skill==="all"){
+    const parts=skillParts(rid,"d");
+    html+=`<div class="sb-grid"><div style="width:150px">${pieSVG(parts,150)}</div><div><div class="sb-sub" style="margin-top:0">Demand mix by skill</div><div class="pie-legend">`+parts.slice(0,6).map(p=>`<span><i style="background:${p.color}"></i>${p.label}</span>`).join("")+`</div></div></div>`;
+    let comp=[]; SKILLS.forEach(k=>{const di=cellFor(rid,k.id).demand;
+      (COMPANIES[k.sector]||[]).forEach(nm=>comp.push({nm,kid:k.id,count:Math.max(1,Math.round(di*(0.3+0.5*hash(rid+nm))*0.45))}));});
+    comp.sort((a,b)=>b.count-a.count);
+    html+=`<div class="sb-sub">Who’s hiring — all employers (sample), by sector</div><div class="sb-scroll">`+comp.map(c=>entRow(c.nm,c.kid,c.count+" roles")).join("")+`</div>`;
+  }else{
+    const sec=sectorOf(skill),c=cellFor(rid,skill),total=Math.round(c.demand*1.6+5);
+    const it=distribute(pickN(COMPANIES[sec],rid+sec,6),rid+sec,total);
+    html+=`<div class="sb-sub">Sample employers hiring · ${skillName3(skill)}</div><div class="sb-list">`+it.map(c=>`<div class="sb-row"><span class="n">${c.nm}</span><span class="v">${c.count} roles</span></div>`).join("")+`</div>`;
+    html+=`<div class="sb-total"><span>Total sample open roles</span><span>${total}</span></div>`;
+  }
+  return html+`<div class="disc">Illustrative employers &amp; role counts — in production these come from geocoded MYFutureJobs postings.</div>`;
+}
+function supplyContent(rid){
+  let html="";
+  if(skill==="all"){
+    const parts=skillParts(rid,"s");
+    html+=`<div class="sb-grid"><div style="width:150px">${pieSVG(parts,150)}</div><div><div class="sb-sub" style="margin-top:0">Supply mix by skill</div><div class="pie-legend">`+parts.slice(0,6).map(p=>`<span><i style="background:${p.color}"></i>${p.label}</span>`).join("")+`</div></div></div>`;
+    let inst=[]; SKILLS.forEach(k=>{const si=cellFor(rid,k.id).supply;
+      (INSTITUTIONS[k.sector]||[]).forEach(nm=>inst.push({nm,kid:k.id,count:Math.max(2,Math.round(si*(0.4+0.5*hash(rid+nm))*0.8))}));});
+    inst.sort((a,b)=>b.count-a.count);
+    const users=Math.round(cellFor(rid,"all").supply*2+20);
+    html+=`<div class="sb-sub">Where it’s trained — all institutions (sample), by sector</div><div class="sb-scroll">`+inst.map(c=>entRow(c.nm,c.kid,c.count+"/yr")).join("")+`</div>`;
+    html+=`<div class="sb-total"><span>Jom Kerja Lah users (all skills)</span><span>${users}</span></div>`;
+  }else{
+    const sec=sectorOf(skill),c=cellFor(rid,skill),grads=Math.round(c.supply*3+15),users=Math.round(c.supply*1.1+6);
+    const it=distribute(pickN(INSTITUTIONS[sec],rid+sec,5),rid+sec,grads);
+    html+=`<div class="sb-sub">Where it’s trained · ${skillName3(skill)}</div><div class="sb-list">`+it.map(c=>`<div class="sb-row"><span class="n">${c.nm}</span><span class="v">${c.count}/yr</span></div>`).join("")
+      +`<div class="sb-row"><span class="n">Users on Jom Kerja Lah with this skill</span><span class="v">${users}</span></div></div>`;
+    html+=`<div class="sb-total"><span>Trained supply (sample)</span><span>${grads+users}</span></div>`;
+  }
+  return html+`<div class="disc">Illustrative institutions &amp; counts — in production, supply = TVET graduate output (UP_TVET/NOSS) + anonymised platform users.</div>`;
+}
+function gapContent(rid){
+  let html="";
+  if(skill==="all"){
+    const c=cellFor(rid,"all"); html+=gapBars(c.supply,c.demand);
+    const rows=SKILLS.map(k=>({k,c:cellFor(rid,k.id)})).sort((a,b)=>b.c.gap-a.c.gap);
+    html+=`<div class="sb-sub">Gap by skill (demand − supply)</div><div class="sb-list">`+rows.map(r=>{const g=r.c.gap;const w=Math.min(50,Math.abs(g)/100*50);const col=g>=0?cssv("--pos"):cssv("--neg");
+      return `<div class="ps-row"><span class="nm">${r.k.name}</span><span class="track"><span class="div-mid"></span><span class="fill" style="${g>=0?'left:50%':'right:50%'};width:${w}%;background:${col}"></span></span><span class="v">${g>0?'+':''}${g}</span></div>`;}).join("")+`</div>`;
+  }else{
+    const c=cellFor(rid,skill); html+=gapBars(c.supply,c.demand);
+    const v=verdictText(c.gap,skillName3(skill)); html+=`<div class="verdict ${v.cls}" style="margin-top:12px">${v.html}</div>`;
+  }
+  return html+`<div class="disc">Gap = demand index − supply index, normalised per skill. Positive = shortage (opportunity).</div>`;
+}
+
+function hoverHTML(rid){
+  const name=regionDisplayName(rid);
+  const ml=mode==="skills"?"Supply":mode==="industry"?"Demand":"Gap";
+  let body="";
+  if(skill!=="all"){
+    const c=cellFor(rid,skill);
+    const val=mode==="skills"?c.supply:mode==="industry"?c.demand:c.gap;
+    const color=mode==="skills"?cssv("--supply"):mode==="industry"?cssv("--demand"):(c.gap>=0?cssv("--pos"):cssv("--neg"));
+    const sign=(mode==="overlay"&&val>0)?"+":"";
+    body=`<div class="tv" style="color:${color}">${sign}${val}</div><div class="tl">${ml} index &middot; ${skillName3(skill)}</div>`;
+  }else if(mode!=="overlay"){
+    const m=mode==="skills"?"s":"d";
+    const parts=SKILLS.map(k=>({name:k.name,v:rawSkillVal(rid,k.id,m),col:SKILLCOLORS[k.id]})).filter(p=>p.v>0).sort((a,b)=>b.v-a.v);
+    const total=parts.reduce((s,p)=>s+p.v,0)||1;
+    const bar=parts.map(p=>`<span style="width:${(p.v/total*100).toFixed(2)}%;background:${p.col}"></span>`).join("");
+    body=`<div class="tbar">${bar}</div>`+parts.slice(0,6).map(p=>`<div class="trow"><span class="d" style="background:${p.col}"></span><span class="nn">${p.name}</span><span class="vv">${Math.round(p.v/total*100)}%</span></div>`).join("");
+  }else{
+    const rows=SKILLS.map(k=>({name:k.name,g:cellFor(rid,k.id).gap,col:SKILLCOLORS[k.id]})).sort((a,b)=>b.g-a.g);
+    body=rows.map(r=>`<div class="trow"><span class="d" style="background:${r.col}"></span><span class="nn">${r.name}</span><span class="vv" style="color:${r.g>=0?cssv('--pos'):cssv('--neg')}">${r.g>0?'+':''}${r.g}</span></div>`).join("");
+  }
+  return `<div class="tn">${name}</div><div class="tsub">${ml}${skill==="all"?" composition":""}</div>${body}`;
+}
+function showHoverTip(e,rid){const tip=document.getElementById("tip3d");if(!tip)return;tip.innerHTML=hoverHTML(rid);tip.style.display="block";
+  const w=tip.offsetWidth||200,h=tip.offsetHeight||120;let x=e.clientX+14,y=e.clientY+14;
+  if(x+w>window.innerWidth-8)x=e.clientX-w-14; if(y+h>window.innerHeight-8)y=Math.max(8,window.innerHeight-h-8);
+  tip.style.left=x+"px";tip.style.top=y+"px";}
+function hideHoverTip(){const t=document.getElementById("tip3d");if(t)t.style.display="none";}
+(function(){const mapSvg=document.getElementById("map");if(!mapSvg)return;
+  mapSvg.addEventListener("mousemove",e=>{const t=e.target&&e.target.closest?e.target.closest("[data-id],[data-dist]"):null;
+    const rid=t?(t.getAttribute("data-dist")||t.getAttribute("data-id")):null;
+    if(rid)showHoverTip(e,rid);else hideHoverTip();});
+  mapSvg.addEventListener("mouseleave",hideHoverTip);})();
+
+function buildSidebar(){
+  const el=document.getElementById("sidebar"); if(!el)return;
+  const rid = selDist || selected;
+  const modeLabel = mode==="skills"?"Supply":mode==="industry"?"Demand":"Gap";
+  if(!rid){
+    el.innerHTML=`<div class="sb-head"><h2>Click a region</h2><p class="sub">Select a ${view==="3d"?"column":"region"} to see its breakdown.</p></div>`;
+    return;
+  }
+  const name=regionDisplayName(rid);
+  const skillName=skill==="all"?"all skills":skillName3(skill);
+  let html=`<div class="sb-head"><h2>${name}</h2><p class="sub">${modeLabel} · ${skillName}</p></div>`;
+  if(view==="2d" && level==="nation" && rid.indexOf("-")<0){ html+=`<button class="drillbtn" id="sbDrill">Explore ${name}’s districts →</button>`; }
+  if(mode==="overlay")      html+=gapContent(rid);
+  else if(mode==="skills")  html+=supplyContent(rid);
+  else                      html+=demandContent(rid);
+  el.innerHTML=html;
+  const db=document.getElementById("sbDrill"); if(db)db.addEventListener("click",()=>drill(rid));
+}
+/* ==================== end sidebar ==================== */
+
+if(home)selected=home;
+render();
+</script>
+<div id="tip3d"></div>
+</body>
+</html>

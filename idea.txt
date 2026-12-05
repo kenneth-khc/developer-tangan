@@ -1,0 +1,102 @@
+DeveloperTangan— See yourself the way employers do.
+
+Track: Education
+
+1.Product description
+Developer Tangan is an AI-powered tech upskilling platform designed to help Malaysian tech students, fresh graduates, and young jobseekers discover suitable upskilling opportunities based on their existing skills, interests, qualifications, and aspirations.
+The platform uses artificial intelligence to assess users' competencies and skill gaps from their online verified platform evidence (Github, kaggle,picoCTF, itch.io etc) and their desired job descriptions.
+Beyond simply describing the gaps, DeveloperTangan fills in the gap with relevant online resources (online coding courses / communities, specialized project ideas) and Malaysian tech events and groups,  and to give demographic insight on supply and demand of the broadboard range of tech specializations across malaysia.
+Platforms like AmazingHiring, Seekout and Vamo is used by employers to evaluate candidates, to provide a similar service for candidates themselves is beneficial to the candidates and the employers as a whole. A win win.
+Our mission: To bridge the gap between all scattered and general tech upskilling resources in malaysia, ensuring that every malaysia aspiring tech professional has a clearer, personalized and specialized pathway, benefiting the tech industry in malaysia as a whole.
+
+
+
+
+
+
+
+
+
+
+2. Problem Statement
+Core problem: Tech is dozens of niches, each hiring differently across Malaysia. Upskilling resources are scattered and the advice is generic, so a student can’t tell whether what they’ve built is enough to land the job they want. Employers already see candidates through their verified work (via tools like SeekOut and AmazingHiring); the candidate can’t see themselves the same way.
+Problem 1 — Fragmentation
+A student focused on AI alone must track AI/ML Malaysia, Build With AI, AI Tinkerers, AWS UG AI/ML, and u9up — five groups across Meetup, Luma, Peatix, Telegram, WhatsApp, Facebook, and Discord. The help exists, but it’s spread across 25+ communities and a dozen platforms, with no single place to see what fits a niche and goal.
+https://wiki.krackeddevs.com/community-groups
+https://github.com/jerrychong25/awesome-malaysia
+Opportunity: DeveloperTangan collapses 25+ communities across a dozen platforms into one feed, surfacing only the groups, events, and resources matching a student’s niche and goal. It connects what roadmap.sh (what to learn), Meetup (where to gather), and LinkedIn (where to apply) each cover only in part.
+
+Problem 2 — Over-generalization / no niche
+One in three fresh graduates start in jobs that don’t align with their qualifications or field — the cost of never locking onto a niche. On the employer side, 72% say graduates are inadequately prepared for work and 71% cite skills mismatch. The gap is felt on both sides.
+https://thesun.my/news/graduates-not-adequately-prepared-workforce-talentcorp/
+https://www.thestar.com.my/news/focus/2026/03/29/a-crisis-hidden-in-plain-sight
+
+Opportunity : Job-anchored goals (“you need X and Y for this role”) replace “become a good developer” with a finite checklist, turning indecision into a target.
+
+
+
+Problem 3 — No feedback signal
+Skill-related underemployment among Malaysian graduates hit 35.5% in Q3 2025 — about 1.96 million people — and 66.0% for graduates under 25.
+https://sigmaschool.co/research/underemployment-paradox
+
+Opportunity: Nearly 2 million graduates land jobs below their qualification because they can’t see what they’re missing until after they’ve settled. Per-requirement evidence mapping gives that read before they apply, turning blind applications into targeted ones and addressing the information gap behind the 66% under-25 figure.
+
+3. Impact
+~70,000 STEM graduates enter the Malaysian market each year (tech a major share) — your annual addressable population. Source: TalentCorp
+1 in 3 fresh graduates start in jobs that don’t match their qualifications or field — the direct cost of never locking onto a niche. Source: The Star / Graduate Tracer Study
+70% of new job openings need digital skills only 30% of the workforce has — demand is real and the skills gap is the bottleneck you sit in. Source: MyCOL / MDEC
+25+ tech communities across ~12 platforms collapsed into one personalized feed — your direct before-vs-after wedge. Source: your own aggregation
+
+4. How we do it
+User flow:
+No account creation needed. User uploads their resume, github profile, and other online platform profile (make sure they are public) and the job they are trying to land
+AI parses the information and gives skill gaps by doing evidence matching 
+AI recommends specialized project ideas (take inspiration from build-your-own-x), courses and events around. 
+OR — skip the upload entirely and explore. The user browses niches, communities, events, and the supply/demand landscape across Malaysia through the 3D map, to discover a direction before committing to a goal.
+
+
+Contributor flow:
+The system will have collaborations with other malaysian businesses which wants to promote their products
+The contributor needs to create an account, which will be used to store contribution information
+The contributor can report events by just sending the link, AI will classify and verify said events
+The contributor can get a promo code or a voucher code. codes unlock on verified contributions; a reputation badge tracks standing
+The verified event will then only be visible to user consumers.
+
+
+
+Features for user:
+User public online tech platform profile submission; supported platforms:
+- github
+- gitlab
+- picoCTF
+- ctftime
+- kaggle
+- huggingface
+- itch.io
+- Credly
+- leetcode 
+- Devpost
+- stackoverflow
+- Codeforces
+User can see a hidden supported platforms menu at the side, but for this section, user just needs to copy paste their public profiles in a textbox
+
+In the same section, the user can paste a job posting link, job posting text requirements or describe their job role in a seperate textbox
+
+Then when the user submits, the backend will respond with evidence based skill matching and the profeciency. If the job posting is more senior level / more specialized, then the user needs to have more specialized projects to get a good proficient score and vice versa. The frontend will render this
+
+The frontend will then offer 2 solutions, a project suggestion page or events / upskilling oppurtunities near the user to fill the gaps
+
+The frontend will also suggest other job postings that may fit the users skill level currently
+
+On a seperate section / tab, render the 3d map. but make it a placeholder for now
+
+Features for contributor:
+login page, and typical user management features
+Use the app as a user
+
+the contributor is able to contribute using a new contribution button or some sorts
+A form will appear, with a link to the event (it can be any link, social media, website, event webapp etc). The contributor is required to fill in the details such as niche, type of event and so on..
+Once complete, the contribution is subimtted and goes througha validation phase. by ai or human. The conttributor is able to monitor the progress.
+
+Once validated, points will be awarded. the points can then be exchagned to rewards such as vouchers, badges and so on.
+On a seperate note, the contributors are also able to earn points by sharing the site to social media.
