@@ -89,9 +89,9 @@
     background-position: calc(-100% - var(--shiny-width)) 0;}
   30%, 60% {
     background-position: calc(100% + var(--shiny-width)) 0;}}
-  /* one pattern sticker breathing: a slight swell, plus a slower fade on its own clock so the two drift in and out
-     of step (durations and delays are set per sticker) */
-  --animate-sticker-pulse: sticker-pulse 5s ease-in-out infinite, sticker-fade 7s ease-in-out infinite;
+  /* one pattern sticker breathing: a slight swell and a fade on the same clock, so they move as one breath
+     (StickerField sets a per-sticker duration and delay, which applies to both) */
+  --animate-sticker-pulse: sticker-pulse 5s ease-in-out infinite, sticker-fade 5s ease-in-out infinite;
   @keyframes sticker-pulse {
   0%, 100% {
     transform: scale(1);}

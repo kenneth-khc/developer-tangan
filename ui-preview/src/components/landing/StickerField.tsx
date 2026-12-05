@@ -76,7 +76,7 @@ export function StickerField({
   avoid?: () => DOMRect | null
   /** on-screen width of one repeat of the pattern, in css px */
   tileWidth?: number
-  /** each sticker gently swells and fades on its own rhythms (off for people who prefer reduced motion) */
+  /** each sticker gently swells and fades in one breath, on its own rhythm (off for people who prefer reduced motion) */
   pulse?: boolean
   className?: string
   style?: CSSProperties
@@ -132,18 +132,20 @@ export function StickerField({
           decoding="async"
           className={cn(
             "absolute max-w-none motion-safe:transition-[left,top] motion-safe:duration-500 motion-safe:ease-out",
-            pulse && "motion-safe:animate-sticker-pulse",
+            // own GPU layer while it breathes, so the swell scales smoothly instead of re-snapping to pixels each frame
+            pulse && "motion-safe:animate-sticker-pulse motion-safe:will-change-[transform,opacity]",
           )}
           style={{
-            left: s.x,
-            top: s.y,
+            // whole pixels, so a scaled sticker doesn't shimmer around a fractional position
+            left: Math.round(s.x),
+            top: Math.round(s.y),
             width: s.w,
             height: s.h,
-            // swell: 3.5–6.5 s per breath; fade: 5–9 s. Both start partway through, so no two hands move together
-            // and each hand's swell and fade keep drifting in and out of step
+            // one breath of 4–7 s, swell and fade together (a single value applies to both animations). Each sticker
+            // starts partway through its own breath, so no two move together
             ...(pulse && {
-              animationDuration: `${3.5 + seeded(s.key, 1) * 3}s, ${5 + seeded(s.key, 3) * 4}s`,
-              animationDelay: `${-seeded(s.key, 2) * 6.5}s, ${-seeded(s.key, 4) * 9}s`,
+              animationDuration: `${4 + seeded(s.key, 1) * 3}s`,
+              animationDelay: `${-seeded(s.key, 2) * 7}s`,
             }),
           }}
         />

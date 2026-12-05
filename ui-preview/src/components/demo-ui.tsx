@@ -123,7 +123,7 @@ export function StickerRow({ className }: { className?: string }) {
           src={STICKERS[index].src}
           alt=""
           draggable={false}
-          className="h-12 w-auto max-w-[22vw] object-contain motion-safe:animate-sticker-pulse"
+          className="h-12 w-auto max-w-[22vw] object-contain motion-safe:animate-sticker-pulse motion-safe:will-change-[transform,opacity]"
           style={{ animationDuration: `${4 + n * 0.7}s, ${6 + n * 0.9}s`, animationDelay: `${-n * 1.3}s, ${-n * 2.1}s` }}
         />
       ))}

@@ -61,16 +61,17 @@ export function Profile({ active }: { active: boolean }) {
 
       <BlurFade inView>
         <Card>
-          <CardContent className="flex flex-wrap items-center gap-5">
-            <Avatar name={initials(session.name)} className="size-16 text-xl" />
-            <div className="min-w-0 flex-1">
+          <CardContent className="flex flex-wrap items-center gap-5 max-sm:gap-4">
+            <Avatar name={initials(session.name)} className="size-16 text-xl max-sm:size-14 max-sm:text-lg" />
+            {/* On phones the name takes the rest of the avatar's row, so the buttons wrap below instead of squeezing it. */}
+            <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-4.5rem)]">
               <Eyebrow>Your profile</Eyebrow>
-              <h1 className="truncate text-3xl font-semibold tracking-tight">{session.name}</h1>
-              <p className="text-sm text-muted-foreground">{session.email}</p>
+              <h1 className="truncate text-3xl font-semibold tracking-tight max-sm:text-2xl max-sm:break-words max-sm:whitespace-normal">{session.name}</h1>
+              <p className="text-sm text-muted-foreground max-sm:break-all">{session.email}</p>
             </div>
-            <div className="flex gap-2">
-              <Button variant="outline" onClick={() => setEditing(true)}>Edit profile</Button>
-              <Button variant="outline" className="text-rose-600 hover:text-rose-700 dark:text-rose-400" onClick={logout}>Log out</Button>
+            <div className="flex gap-2 max-sm:w-full">
+              <Button variant="outline" className="max-sm:flex-1" onClick={() => setEditing(true)}>Edit profile</Button>
+              <Button variant="outline" className="text-rose-600 hover:text-rose-700 max-sm:flex-1 dark:text-rose-400" onClick={logout}>Log out</Button>
             </div>
           </CardContent>
         </Card>
