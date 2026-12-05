@@ -30,15 +30,17 @@ class _Resting(Exception):
 
 class Chain:
     def __init__(self):
-        self._cooldown: dict[int, float] = {}  # id(provider) -> time it may be used again
+        self._cooldown: dict[int, tuple[float, str]] = {}  # id(provider) -> (time it may be used again, why)
 
     def label(self, p: Provider) -> str:
         return f"{p.name}/{p.model}"
 
     def _step(self, p: Provider, errors: list[str]) -> Runnable:
         async def call(req: JsonRequest) -> tuple[JsonResult, Provider]:
-            if self._cooldown.get(id(p), 0) > time.monotonic():
-                errors.append(f"{self.label(p)} is resting after an earlier error")
+            until, why = self._cooldown.get(id(p), (0.0, ""))
+            if until > time.monotonic():
+                left = round(until - time.monotonic())
+                errors.append(f"{self.label(p)} is resting ({left}s left) after an earlier error: {why}")
                 raise _Resting(self.label(p))
             for attempt in (1, 2):
                 try:
@@ -50,7 +52,8 @@ class Chain:
                         continue
                     errors.append(f"{self.label(p)}: {e}")
                     if e.kind in COOLDOWN:
-                        self._cooldown[id(p)] = time.monotonic() + max(COOLDOWN[e.kind], e.retry_after or 0)
+                        rest = max(COOLDOWN[e.kind], e.retry_after or 0)
+                        self._cooldown[id(p)] = (time.monotonic() + rest, str(e))
                     raise
                 except Exception as e:  # a bug or an SDK surprise: still move on to the next provider
                     errors.append(f"{self.label(p)}: {e.__class__.__name__}: {e}")

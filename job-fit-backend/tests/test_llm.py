@@ -215,3 +215,29 @@ def test_network_errors_have_a_readable_message():
     from app.parsers import request_failed
     assert str(request_failed("GitHub", httpx.ReadTimeout(""))) == "GitHub request failed: timed out"
     assert str(request_failed("GitHub", httpx.ConnectError(""))) == "GitHub request failed: couldn't connect"
+
+
+async def test_resting_provider_says_why():
+    """A provider in cooldown must still report the error that put it there, or nobody can tell a used-up
+    quota from a bad key."""
+    from app.llm.base import JsonRequest, LLMError
+    from app.llm.chain import Chain, ChainError
+    from pydantic import BaseModel
+
+    class A(BaseModel):
+        x: int
+
+    class Limited:
+        name, model = "groq", "m"
+
+        async def complete_json(self, req):
+            raise LLMError("groq rate limit reached (tokens per minute)", "rate_limit", retry_after=30)
+
+    chain, p = Chain(), Limited()
+    req = JsonRequest(task="read_job", system="s", user="u", schema=A)
+    for _ in range(2):
+        try:
+            await chain.run([p], req)
+        except ChainError as e:
+            last = str(e)
+    assert "resting" in last and "tokens per minute" in last and "s left" in last
