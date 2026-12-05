@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DeveloperTangan — See yourself the way employers do</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a href="#home" class="brand" data-route="home" aria-label="Go to the home page"><img id="brandLogo" src="logo/devtangan%20logo%20split%20dark%20.svg" alt="DeveloperTangan" /></a>
+    <nav class="tabs">
+      <a href="#analyze" data-route="analyze">Analyze</a>
+      <a href="#explore" data-route="explore">Explore</a>
+      <a href="#community" data-route="community">Community</a>
+      <a href="#contribute" data-route="contribute">Contribute</a>
+    </nav>
+    <a href="#rewards" class="quality-reward-link hidden" id="qualityRewardsLink" data-route="rewards" aria-label="Quality rewards" title="Quality rewards"><img src="logo/quality-reward-svgrepo-com.svg" alt="" /></a>
+    <a href="#login" class="account-link" id="accountLink" data-route="profile">Log in</a>
+    <button type="button" class="theme-toggle" id="themeToggle" aria-label="Switch to dark mode" title="Switch to dark mode" aria-pressed="false">
+      <svg class="theme-icon theme-icon-moon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.7 12.8A7.4 7.4 0 0 1 7.2 3.3a7.5 7.5 0 1 0 9.5 9.5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <svg class="theme-icon theme-icon-sun" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M10 1.8v2M10 16.2v2M18.2 10h-2M3.8 10h-2m14-5.8-1.4 1.4M5.6 14.4l-1.4 1.4m11.6 0-1.4-1.4M5.6 5.6 4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+    </button>
+  </header>
+
+  <main>
+    <section id="view-home" class="view home-view">
+      <div class="home-hero">
+        <h1>Make your<br />skills go<br />further</h1>
+        <p class="home-copy">See how your experience matches a tech role. Discover what to learn next and explore opportunities across Malaysia.</p>
+        <div class="home-actions">
+          <a class="btn home-pill" href="#analyze">Check my fit <span aria-hidden="true">→</span></a>
+          <a class="btn home-pill" href="#explore">Explore the tech scene <span aria-hidden="true">→</span></a>
+        </div>
+      </div>
+      <div class="home-brandmark"><img id="homeLogo" src="logo/devtangan_light.svg" alt="Developer Tangan" /></div>
+    </section>
+
+    <section id="view-analyze" class="view hidden">
+      <div class="an-shell">
+        <aside class="an-dock" id="anDock" aria-label="Your analyses">
+          <button type="button" class="dock-profile" id="dockProfile">
+            <span class="dock-avatar" id="dockAvatar" aria-hidden="true">?</span>
+            <span class="dock-who"><strong id="dockName">Log in</strong><span class="muted small" id="dockEmail">to save your sessions</span></span>
+            <span class="dock-chevron" aria-hidden="true">›</span>
+          </button>
+          <button type="button" class="btn primary block dock-new" id="newSession">+ New analysis</button>
+          <button type="button" class="dock-toggle" id="dockToggle" aria-expanded="false" aria-controls="dockBody">Sessions &amp; linked accounts <span aria-hidden="true">+</span></button>
+          <div class="dock-body" id="dockBody">
+            <section class="dock-section" aria-labelledby="sessionsLabel">
+              <p class="dock-label" id="sessionsLabel">Sessions <span class="muted" id="sessionCount"></span></p>
+              <ul class="session-list" id="sessionList"></ul>
+            </section>
+            <section class="dock-section" aria-labelledby="linksLabel">
+              <p class="dock-label" id="linksLabel"><span id="linksLabelText">Supported platforms</span> <a href="#profile" id="manageLinks" class="hidden">Manage</a></p>
+              <ul class="dock-links" id="dockLinks"></ul>
+            </section>
+          </div>
+        </aside>
+
+        <div class="an-main">
+          <div class="card notice an-gate hidden" id="anGate">
+            <p>Log in to bind your platforms</p>
+            <span class="small">An account persists your bound platforms and journeys — and at least one bound platform must show practical work (GitHub, GitLab, Kaggle, CTFtime or itch.io). You can fill in the form now; when you press <strong>Deep scan for gaps</strong> we'll ask you to log in, then link the profiles you pasted. Or press <strong>Try an example</strong> to see the whole flow with demo data.</span>
+          </div>
+
+          <div class="session-head hidden" id="sessionHead">
+            <div class="session-head-main">
+              <label for="sessionName" class="visually-hidden">Session name</label>
+              <input id="sessionName" class="session-name" type="text" maxlength="80" />
+              <p class="muted small" id="sessionMeta"></p>
+            </div>
+            <button type="button" class="btn small ghost" id="deleteSession">Delete</button>
+          </div>
+
+          <form class="card form" id="analyzeForm">
+            <ol class="an-steps" aria-label="Steps">
+              <li id="stepLink"><span>1</span>Bind platforms</li>
+              <li id="stepJob"><span>2</span>Add target job</li>
+              <li id="stepPick"><span>3</span>Pick work to deep-scan</li>
+            </ol>
+            <label for="profiles">Your public profiles</label>
+            <textarea id="profiles" rows="3" required placeholder="One profile link per line, e.g. https://github.com/your-name" aria-describedby="profileHint"></textarea>
+            <p id="profileHint" class="muted small field-hint">At least one must show practical work: GitHub, GitLab, Kaggle, CTFtime or itch.io. Each profile must be linked to your account first; linking proves the work is yours.</p>
+            <ul class="link-status" id="detected" aria-live="polite"></ul>
+            <p id="practicalNote" class="practical-note muted small" aria-live="polite"></p>
+
+            <p id="profileRetired" class="muted small field-hint hidden"></p>
+
+            <label for="resume">Resume <span class="muted">(optional)</span></label>
+            <input id="resume" class="visually-hidden" type="file" accept=".pdf,.txt" aria-describedby="resumeHint" />
+            <button type="button" class="resume-drop" id="resumeDrop">Drop your resume here, or <span>browse</span></button>
+            <div class="file-attached hidden" id="resumeAttached">
+              <span class="file-name"><span id="resumeName"></span> <span class="muted small" id="resumeSize"></span></span>
+              <button type="button" class="file-remove" id="resumeRemove" aria-label="Remove attached resume">&times;</button>
+            </div>
+            <p id="resumeHint" class="muted small field-hint">PDF or .txt up to 5 MB; its projects and repo links count as evidence.</p>
+
+            <label for="job">Target job</label>
+            <textarea id="job" rows="5" required placeholder="Paste the job posting link, or the role and its description. This is the contract everything is mapped against." aria-describedby="jobHint"></textarea>
+            <p id="jobHint" class="muted small field-hint">One posting or description. If you add more, separate them with a blank line (up to 5 for the same role). We read what the job asks for, then rank your past work against it.</p>
+            <div class="form-inline-actions">
+              <button type="button" class="btn" id="readJobs">Read requirements</button>
+              <span class="muted small" id="readJobsNote" aria-live="polite"></span>
+            </div>
+
+            <div class="job-reqs hidden" id="jobReqs" aria-live="polite">
+              <p class="picker-title">What <span id="jobReqsWho">this job asks</span> for</p>
+              <div id="jobReqsJobs"></div>
+              <ul class="req-chips" id="jobReqsList"></ul>
+            </div>
+
+            <div class="project-picker hidden" id="projectPicker">
+              <p class="picker-title">Past work to deep-scan <span class="muted small" id="pickerCount"></span></p>
+              <p class="muted small field-hint">We've ranked your past work against this job. Tick what you want deep-scanned — source and commit history on GitHub/GitLab, notebooks and scores on Kaggle, results on CTFtime. Untick anything that doesn't show your current skills, like old coursework.</p>
+              <ol class="picker-ranked" id="pickerGroups"></ol>
+            </div>
+            <p id="pickerHint" class="muted small field-hint hidden"></p>
+
+            <label for="analysisLocation">Find opportunities near</label>
+            <select id="analysisLocation"></select>
+            <p id="analysisError" class="form-error hidden" role="alert"></p>
+
+            <div class="form-actions">
+              <button type="button" class="btn ghost" id="fillSample">Try an example</button>
+              <button type="submit" class="btn primary" id="analyzeSubmit">Deep scan for gaps</button>
+            </div>
+          </form>
+
+      <div id="loading" class="card loading hidden" role="status">
+        <div class="loading-head">
+          <div class="spinner"></div>
+          <p id="loadingText">Starting analysis…</p>
+          <span class="muted small loading-count" id="loadingCount"></span>
+        </div>
+        <div class="progress" aria-hidden="true"><span id="loadingBar"></span></div>
+        <ol class="loading-stages" id="loadingStages"></ol>
+      </div>
+
+      <div id="results" class="hidden">
+        <div class="card notice sample-notice hidden" id="sampleNotice">
+          <p>Sample analysis</p>
+          <span class="small">Generated in your browser from built-in demo data: no profiles were fetched and no model was run. Evidence comes only from the platforms you listed; job listings and check-ins are simulated.</span>
+        </div>
+        <div class="card notice warnings hidden" id="analysisWarnings">
+          <p>Some sources couldn't be used</p>
+          <ul id="analysisWarningList"></ul>
+        </div>
+
+        <div class="card score-card">
+          <div class="tier-ring" id="tierMark"><span id="tierMarkLabel"></span></div>
+          <div class="score-copy">
+            <p class="eyebrow" id="roleLevel"></p>
+            <h2 id="roleTitle"></h2>
+            <p class="muted small" id="scoreSummary"></p>
+          </div>
+          <div class="tier-counts" id="tierCounts"></div>
+        </div>
+
+        <div class="card">
+          <h3>Gap analysis</h3>
+          <p class="muted small">Every requirement is checked against evidence from your bound platforms. Evidence strength weighs verifiability, completeness and documentation. Expand a requirement to see the evidence and what would close the gap.</p>
+          <div class="req-list" id="reqList"></div>
+        </div>
+
+        <div class="card">
+          <div class="subtabs">
+            <button class="subtab active" data-sub="projects">Gap-closing plan</button>
+            <button class="subtab" data-sub="events">Events &amp; learning</button>
+          </div>
+          <div id="sub-projects" class="sub"></div>
+          <div id="sub-events" class="sub hidden"></div>
+        </div>
+
+        <div class="card" id="journeyCard">
+          <h3>Your upskilling journeys</h3>
+          <p class="muted small">Each journey is tracked against the gap it closes. Check in when the work is ready: the checker log and diff show what passed, and the gap closes only when every acceptance check passes.</p>
+          <div class="journey-list" id="journeyList"></div>
+        </div>
+
+        <div class="card">
+          <h3>Jobs that fit you today</h3>
+          <p class="muted small">Roles where your current evidence holds up.</p>
+          <div class="grid" id="jobList"></div>
+        </div>
+      </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- EXPLORE -->
+    <section id="view-explore" class="view hidden">
+      <div class="hero">
+        <h1>Explore Malaysia's tech landscape</h1>
+        <p class="muted">Browse tech niches and compare talent supply with employer demand across Malaysia.</p>
+      </div>
+
+      <div class="card explore-map">
+        <div class="explore-map-header">
+          <p class="eyebrow" id="exploreMapType">Malaysia · 3D map</p>
+          <h3>Supply &amp; demand by region</h3>
+          <p class="muted small" id="exploreMapHint">Drag to rotate; right-drag or use two fingers to pan. Select a region to isolate it, then zoom in for districts.</p>
+        </div>
+        <div class="explore-map-toolbar">
+          <div class="explore-map-actions" role="group" aria-label="Map controls">
+            <button type="button" class="btn small" id="exploreMapZoomOut" aria-label="Zoom out" disabled>−</button>
+            <button type="button" class="btn small" id="exploreMapZoomIn" aria-label="Zoom in" disabled>+</button>
+            <button type="button" class="btn small" id="exploreMapReset" disabled>Reset view</button>
+          </div>
+        </div>
+        <div class="explore-map-viewport" id="exploreMapViewport">
+          <p id="exploreMapStatus" class="explore-map-status" role="status">Loading the map…</p>
+          <span id="exploreMapHover" class="explore-map-hover hidden" aria-hidden="true"></span>
+          <button type="button" class="explore-map-fullscreen" id="exploreMapFullscreen" aria-pressed="false" aria-label="Enter full screen" title="Full screen">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Full screen</span>
+          </button>
+          <div class="explore-map-time" role="group" aria-label="Timeline">
+            <button type="button" id="exploreMapPlay" aria-label="Play timeline" aria-pressed="false">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path class="play" d="M5 3.5v9l7-4.5z" fill="currentColor"/><path class="pause" d="M4.5 3.5h2.5v9H4.5zM9 3.5h2.5v9H9z" fill="currentColor"/></svg>
+            </button>
+            <input type="range" id="exploreMapPeriod" min="0" max="11" step="1" value="11" aria-label="Quarter" aria-valuetext="2026 Q4">
+            <output id="exploreMapPeriodLabel" for="exploreMapPeriod">2026 Q4</output>
+          </div>
+        </div>
+        <div class="explore-map-key" id="exploreMapKey"></div>
+        <div class="explore-map-panel">
+          <div class="explore-map-filters">
+            <label for="communityFilter">Niche</label>
+            <select id="communityFilter"></select>
+            <div class="explore-map-modes" id="exploreMapModes" role="group" aria-label="Map metric">
+              <button type="button" data-metric="supply" aria-pressed="false">Supply</button>
+              <button type="button" data-metric="demand" aria-pressed="false">Demand</button>
+              <button type="button" data-metric="gap" aria-pressed="true">Gap</button>
+            </div>
+          </div>
+          <div class="explore-map-summary" aria-live="polite">
+            <p class="eyebrow" id="exploreMapNiche">All niches</p>
+            <h3 id="exploreMapRegion">Malaysia</h3>
+            <dl>
+              <div><dt>Profiles</dt><dd id="exploreMapSupply">—</dd></div>
+              <div><dt>Openings</dt><dd id="exploreMapDemand">—</dd></div>
+              <div><dt>Demand − supply</dt><dd id="exploreMapGap">—</dd></div>
+            </dl>
+            <p class="muted small hidden" id="exploreMapRegionNote"></p>
+          </div>
+          <div class="explore-map-composition" id="exploreMapComposition"></div>
+        </div>
+        <p class="explore-map-credit muted">Reference boundaries: <a href="https://raw.githubusercontent.com/dosm-malaysia/data-open/main/datasets/geodata/administrative_1_state.geojson">DOSM (states)</a> and <a href="https://raw.githubusercontent.com/nullifye/malaysia.geojson/master/malaysia.district.geojson">Malaysia GeoJSON (districts)</a>. Figures are illustrative.</p>
+      </div>
+
+      <div class="card explore-evidence-card">
+        <div class="explore-evidence-head">
+          <div>
+            <p class="eyebrow" id="exploreEvidenceScope">Malaysia · All niches · 2026 Q4</p>
+            <h3>Evidence behind the numbers</h3>
+            <p class="muted small">Follows the region, niche and quarter selected on the map.</p>
+          </div>
+        </div>
+        <div class="explore-map-evidence" id="exploreMapEvidence" aria-live="polite"></div>
+      </div>
+
+    </section>
+
+    <section id="view-community" class="view hidden">
+      <div class="hero">
+        <h1>Community directory</h1>
+        <p class="muted">Find upcoming tech events and communities to join across Malaysia.</p>
+      </div>
+      <section class="directory" id="communityDirectory" aria-labelledby="directoryTitle">
+        <div class="directory-head">
+          <div>
+            <p class="eyebrow">Get involved</p>
+            <h2 id="directoryTitle">Events and communities</h2>
+            <p class="muted small">Filter by state and niche. These filters are independent of the Explore map.</p>
+          </div>
+          <div class="directory-filters">
+            <label>State <select id="directoryState"></select></label>
+            <label>Niche <select id="directoryNiche"></select></label>
+          </div>
+        </div>
+        <div class="two-col directory-lists">
+          <div class="card">
+            <h3>Upcoming events <span class="muted small" id="directoryEventsCount"></span></h3>
+            <div class="list" id="exploreEvents"></div>
+          </div>
+          <div class="card">
+            <h3>Communities <span class="muted small" id="directoryCommunitiesCount"></span></h3>
+            <div class="list" id="communityList"></div>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <!-- LOGIN -->
+    <section id="view-login" class="view hidden">
+      <div id="authView" class="auth">
+        <div class="card auth-card">
+          <p class="eyebrow" id="authEyebrow">Welcome to DeveloperTangan</p>
+          <h2 id="authTitle">Log in</h2>
+          <p class="muted small" id="authIntro">One account for analyzing your fit, saving your sessions and contributing events.</p>
+          <div class="contribute-guide hidden" id="authGuide">
+            <strong>Found an event on Luma?</strong>
+            <ol>
+              <li>Open its public event page.</li>
+              <li>Copy the page link and event details.</li>
+              <li>Submit them here for review.</li>
+            </ol>
+            <a href="https://lu.ma/discover" target="_blank" rel="noopener noreferrer">Browse events on Luma <span aria-hidden="true">↗</span></a>
+          </div>
+          <button type="button" class="btn ghost block" id="demoLogin">Continue with the demo account</button>
+          <form id="authForm" class="form">
+            <div id="nameField" class="hidden">
+              <label for="authName">Name</label>
+              <input id="authName" type="text" placeholder="Your name" />
+            </div>
+            <label for="authEmail">Email</label>
+            <input id="authEmail" type="email" required placeholder="you@example.com" />
+            <label for="authPass">Password</label>
+            <input id="authPass" type="password" required minlength="4" placeholder="••••••••" />
+            <button type="submit" class="btn primary block" id="authSubmit">Log in</button>
+          </form>
+          <p class="small center">
+            <span id="authSwitchText">New here?</span>
+            <a href="#" id="authSwitch">Create an account</a>
+          </p>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- PROFILE -->
+    <section id="view-profile" class="view hidden">
+      <div class="card notice profile-return hidden" id="profileReturn">
+        <p id="profileReturnTitle"></p>
+        <span class="small" id="profileReturnText"></span>
+        <a class="btn small primary" href="#analyze" id="profileReturnBtn">Back to your analysis →</a>
+      </div>
+      <div class="profile-head card">
+        <span class="dash-avatar profile-avatar" id="profileAvatar" aria-hidden="true"></span>
+        <div class="profile-who">
+          <p class="eyebrow">Your profile</p>
+          <h2 id="profileName"></h2>
+          <p class="muted small" id="profileEmail"></p>
+        </div>
+        <div class="row profile-actions">
+          <button type="button" class="btn ghost" id="profileEdit">Edit profile</button>
+          <button type="button" class="btn danger" id="profileLogout">Log out</button>
+        </div>
+      </div>
+      <div class="profile-stats" id="profileStats"></div>
+      <div class="profile-grid">
+        <section class="card" aria-labelledby="linkedTitle">
+          <h3 id="linkedTitle">Linked accounts</h3>
+          <p class="muted small">Analyze only reads profiles you've linked here. Linking proves an account is yours, so nobody else can analyze it under your name. At least one must show practical work — GitHub, GitLab, Kaggle, CTFtime or itch.io.</p>
+          <ul class="linked-list" id="linkedList"></ul>
+        </section>
+        <section class="card" aria-labelledby="historyTitle">
+          <div class="row-between"><h3 id="historyTitle">Your analyses</h3><a href="#analyze" class="small">Open Analyze →</a></div>
+          <ul class="profile-sessions" id="profileSessions"></ul>
+        </section>
+      </div>
+    </section>
+
+    <!-- CONTRIBUTE -->
+    <section id="view-contribute" class="view hidden">
+      <div id="dashView" class="hidden">
+        <section class="cx-hero" aria-labelledby="dashName">
+          <p class="cx-who" id="dashName"></p>
+          <p class="cx-points"><strong id="statPoints">0</strong><span>points</span></p>
+          <p class="cx-next" id="dashLevel"></p>
+          <ol class="cx-track" id="levelTrack" aria-label="Contributor levels"></ol>
+        </section>
+
+        <section class="cx-events" aria-labelledby="eventsTitle">
+          <div class="cx-events-head">
+            <h2 id="eventsTitle">Events you’ve sent in</h2>
+            <button class="btn primary" id="openContribute">Add an event</button>
+          </div>
+          <div class="cx-tabs" id="contribFilters" role="tablist" aria-label="Filter events"></div>
+          <div class="cx-table" id="contribList" role="tabpanel" aria-labelledby="eventsTitle"></div>
+        </section>
+
+        <section class="cx-how" aria-labelledby="earnTitle">
+          <h3 id="earnTitle">How points work</h3>
+          <ol class="earn-steps">
+            <li><span class="earn-num">1</span><div><strong>Send in an event</strong><p class="muted small">Paste a public link to an upcoming Malaysian tech event.</p></div></li>
+            <li><span class="earn-num">2</span><div><strong>We check it</strong><p class="muted small">Reviewers confirm the date, the organiser and that nobody listed it first.</p></div></li>
+            <li><span class="earn-num">3</span><div><strong>Earn 50 points</strong><p class="muted small">Verified events go live in Explore and count towards your next level.</p></div></li>
+            <li><span class="earn-num">4</span><div><strong>Spend them</strong><p class="muted small">Swap points for tech event tickets in the <a href="#rewards">rewards shop</a>.</p></div></li>
+          </ol>
+        </section>
+      </div>
+    </section>
+
+    <section id="view-rewards" class="view hidden">
+      <div class="shop-head">
+        <h2>Rewards shop</h2>
+        <div class="shop-head-tools">
+          <label class="shop-search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <span class="visually-hidden">Search events</span>
+            <input type="search" id="rewardSearch" placeholder="Search events" autocomplete="off" />
+          </label>
+          <span class="shop-balance" title="Your points balance">
+            <svg class="coin" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m12 6.8 1.6 3.3 3.6.5-2.6 2.5.6 3.6-3.2-1.7-3.2 1.7.6-3.6-2.6-2.5 3.6-.5z"/></svg>
+            <strong id="rewardPoints">0</strong><span class="visually-hidden"> points</span>
+          </span>
+        </div>
+      </div>
+
+      <div class="shop-layout" id="shopLayout">
+        <div class="shop-main">
+          <div class="shop-toolbar">
+            <p class="muted small" id="rewardCount" aria-live="polite"></p>
+            <label class="shop-sort">Sort by
+              <select id="rewardSort">
+                <option value="recommended">Recommended</option>
+                <option value="soonest">Date: soonest first</option>
+                <option value="low">Points: low to high</option>
+                <option value="high">Points: high to low</option>
+                <option value="az">Name: A to Z</option>
+              </select>
+            </label>
+            <button type="button" class="btn shop-filter-toggle" id="toggleFilters" aria-controls="shopFilters" aria-expanded="true">
+              <span id="toggleFiltersText">Hide filters</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+            </button>
+          </div>
+          <div class="shop-hero" id="shopHero" aria-roledescription="carousel" aria-label="Featured events"></div>
+          <div class="shop-grid" id="rewardGallery"></div>
+        </div>
+
+        <aside class="shop-filters" id="shopFilters" aria-label="Filter events">
+          <fieldset>
+            <legend>Big names</legend>
+            <div id="filterBrands"></div>
+          </fieldset>
+          <fieldset>
+            <legend>Period</legend>
+            <div class="shop-chips" id="filterPeriods"></div>
+          </fieldset>
+          <fieldset>
+            <legend>State</legend>
+            <div class="shop-chips" id="filterStates"></div>
+          </fieldset>
+          <fieldset>
+            <legend>Show only</legend>
+            <label class="shop-check"><input type="checkbox" data-show="afford" /> <span>Can redeem now</span></label>
+            <label class="shop-check"><input type="checkbox" data-show="owned" /> <span>Redeemed by me</span></label>
+          </fieldset>
+          <button type="button" class="btn small shop-clear" id="clearFilters" hidden>Clear all filters</button>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <!-- Contribution modal -->
+  <div class="modal hidden" id="contribModal" role="dialog" aria-modal="true" aria-labelledby="contribTitle">
+    <div class="modal-box card">
+      <div class="row-between">
+        <h3 id="contribTitle">New contribution</h3>
+        <button class="icon-btn" data-close aria-label="Close dialog">&times;</button>
+      </div>
+      <form id="contribForm" class="form">
+        <p class="muted small contrib-form-intro">Use the public Luma event page link and copy the details shown there. Listings are reviewed before they appear publicly.</p>
+        <label for="cLink">Public event page link</label>
+        <input id="cLink" type="url" required placeholder="https://lu.ma/your-event" aria-describedby="cLinkHint" />
+        <p id="cLinkHint" class="muted small field-hint">A Luma event page works best. Other public event pages are accepted too.</p>
+        <label for="cTitle">Event name</label>
+        <input id="cTitle" type="text" required placeholder="e.g. Build With AI KL" />
+        <div class="two-col tight">
+          <div>
+            <label for="cNiche">Niche</label>
+            <select id="cNiche" required></select>
+          </div>
+          <div>
+            <label for="cType">Type</label>
+            <select id="cType" required></select>
+          </div>
+        </div>
+        <div class="two-col tight">
+          <div>
+            <label for="cDate">Date</label>
+            <input id="cDate" type="date" required />
+          </div>
+          <div>
+            <label for="cState">Location</label>
+            <select id="cState" required></select>
+          </div>
+        </div>
+        <label for="cNotes">Notes (optional)</label>
+        <textarea id="cNotes" rows="2" placeholder="Anything reviewers should know"></textarea>
+        <p class="muted small field-hint">Verified events appear in Explore; track progress from your dashboard.</p>
+        <p id="contribError" class="form-error hidden" role="alert"></p>
+        <div class="form-actions">
+          <button type="button" class="btn ghost" data-close>Cancel</button>
+          <button type="submit" class="btn primary">Submit for validation</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Account modal -->
+  <div class="modal hidden" id="accountModal" role="dialog" aria-modal="true" aria-labelledby="accountTitle">
+    <div class="modal-box card">
+      <div class="row-between">
+        <h3 id="accountTitle">Account</h3>
+        <button class="icon-btn" data-close aria-label="Close dialog">&times;</button>
+      </div>
+      <form id="accountForm" class="form">
+        <label for="accName">Display name</label>
+        <input id="accName" type="text" required />
+        <label for="accEmail">Email</label>
+        <input id="accEmail" type="email" required />
+        <label for="accPass">New password</label>
+        <input id="accPass" type="password" minlength="4" placeholder="Enter a new password" />
+        <p class="muted small field-hint">Profile edits last for this session.</p>
+        <div class="form-actions">
+          <button type="button" class="btn danger" id="logoutBtn">Log out</button>
+          <button type="submit" class="btn primary">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal hidden" id="linkModal" role="dialog" aria-modal="true" aria-labelledby="linkTitle">
+    <div class="modal-box card">
+      <div class="row-between">
+        <h3 id="linkTitle"></h3>
+        <button class="icon-btn" data-close aria-label="Close dialog">&times;</button>
+      </div>
+      <form id="linkForm" class="form">
+        <div id="linkBody"></div>
+        <label for="linkHandle" id="linkHandleLabel">Username</label>
+        <input id="linkHandle" type="text" required autocomplete="off" spellcheck="false" />
+        <p class="muted small field-hint" id="linkHint"></p>
+        <p id="linkError" class="form-error hidden" role="alert"></p>
+        <div class="form-actions">
+          <button type="button" class="btn ghost" data-close>Cancel</button>
+          <button type="submit" class="btn primary" id="linkSubmit"></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal hidden" id="detailModal" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
+    <div class="modal-box card">
+      <div class="row-between">
+        <h3 id="detailTitle"></h3>
+        <button class="icon-btn" data-close aria-label="Close dialog">&times;</button>
+      </div>
+      <div id="detailBody"></div>
+      <div class="form-actions" id="detailFooter"><button class="btn primary" data-close>Got it</button></div>
+    </div>
+  </div>
+
+  <footer class="site-footer"></footer>
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
