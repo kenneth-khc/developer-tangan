@@ -111,6 +111,8 @@ tests/              conftest.py: canned HTTP router, FakeLLM, mock_github(respx_
 - **Default:** `DATA_SOURCE=demo|live`. Unset means `live` when `SERPAPI_KEY` is set, otherwise `demo`.
 - **Per request:** a `source` form field overrides the default. ui-preview doesn't send it yet: a teammate's toggle may add it.
 - **Live** goes through `search_jobs`, which is cached 24 h because the free plan has 250 searches a month. With no key it returns `jobs: []` plus a warning.
+  - An empty answer is cached for only 1 h (`EMPTY_CACHE_SECONDS`), and still comes with its "No live job postings found" warning. Failures (timeouts, quota, a rejected key) are never cached.
+  - Searches get their own 45 s timeout (`SEARCH_TIMEOUT`): Google Jobs is often slower than the shared client's 20 s.
 - **Demo** returns the seeded postings for the niche (all of them if the niche has none), with `via: "Sample data"`, `url: ""` and a warning. Postings are never invented.
 
 ### Models (`app/llm/`)
