@@ -85,7 +85,20 @@
   0%, 90%, 100% {
     background-position: calc(-100% - var(--shiny-width)) 0;}
   30%, 60% {
-    background-position: calc(100% + var(--shiny-width)) 0;}}}
+    background-position: calc(100% + var(--shiny-width)) 0;}}
+  /* one pattern sticker breathing: a slight swell, plus a slower fade on its own clock so the two drift in and out
+     of step (durations and delays are set per sticker) */
+  --animate-sticker-pulse: sticker-pulse 5s ease-in-out infinite, sticker-fade 7s ease-in-out infinite;
+  @keyframes sticker-pulse {
+  0%, 100% {
+    transform: scale(1);}
+  50% {
+    transform: scale(1.09);}}
+  @keyframes sticker-fade {
+  0%, 100% {
+    opacity: 1;}
+  50% {
+    opacity: .45;}}}
 
 :root {
     --background: oklch(1 0 0);
@@ -183,3 +196,69 @@
     @apply font-sans;
     }
 }
+/* ---- Explore map (ported from frontend/styles.css) ------------------------------------------------------------
+   The scene creates these elements itself (canvas/SVG, labels, HUD, tooltip), so they're styled with classes.
+   The map keeps its dark sea-and-land palette in both themes, as in frontend/. */
+@layer components {
+  .explore-map-stage, .explore-map-stage > div { position: absolute; inset: 0; isolation: isolate; }
+  .explore-map-stage canvas, .explore-map-stage svg {
+    display: block; position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; z-index: -1;
+  }
+  .explore-map-stage :is(canvas, svg):active { cursor: grabbing; }
+  .explore-map-stage svg path { stroke: #30465e; stroke-width: 1; vector-effect: non-scaling-stroke; cursor: pointer; }
+  .explore-map-stage svg path:hover, .explore-map-stage svg path[data-selected="true"] { stroke: #f8fafc; }
+  .explore-map-label, .explore-map-hover {
+    position: absolute; border: 1px solid #7085a570; border-radius: 6px; background: #132239ee;
+    padding: 4px 6px; color: #f1f5f9; font: inherit; font-size: 12px; white-space: nowrap;
+  }
+  .explore-map-label { transform: translate(-50%, -100%); font-weight: 600; cursor: pointer; }
+  .explore-map-label[aria-pressed="true"] { border-color: #fff; background: #eef4ff; color: #172554; }
+  .explore-map-hover { bottom: 10px; left: 10px; max-width: calc(100% - 20px); white-space: normal; pointer-events: none; z-index: 2; }
+  .explore-map-hover.explore-map-tip {
+    bottom: auto; display: flex; flex-direction: column; min-width: 160px; max-width: 250px; border-color: #234247;
+    border-radius: 10px; background: #12272a; padding: 8px 11px; color: #eaf4f3; box-shadow: 0 18px 50px #00000073;
+  }
+  .explore-map-hover.hidden { display: none; }
+  .explore-map-hud {
+    position: absolute; top: 12px; right: 12px; border: 1px solid #234247; border-radius: 10px; background: #12272ae0;
+    backdrop-filter: blur(6px); padding: 7px 11px; color: #9db6b6; font-size: 12px; font-weight: 600; line-height: 1.45; pointer-events: none;
+  }
+  .explore-map-hud b { color: #eaf4f3; }
+  .explore-map-hud span { font-size: 11px; font-weight: 500; }
+  .explore-map-tip-sub { margin: 2px 0 6px; color: #6f8c8c; font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; }
+  .explore-map-tip-value { font-size: 26px; font-weight: 700; line-height: 1; }
+  .explore-map-tip-note { margin-top: 3px; color: #9db6b6; font-size: 11.5px; }
+  .explore-map-tip-bar { display: flex; height: 9px; margin: 2px 0 8px; overflow: hidden; border-radius: 5px; }
+  .explore-map-tip-row { display: grid; grid-template-columns: 9px 1fr auto; gap: 7px; align-items: center; padding: 2px 0; font-size: 11.5px; }
+  .explore-map-tip-row i { width: 9px; height: 9px; border-radius: 2px; }
+  .explore-map-tip-row > span { overflow: hidden; color: #9db6b6; text-overflow: ellipsis; white-space: nowrap; }
+  .explore-map-tip-row b { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .explore-map-mini-chart { position: absolute; display: flex; transform: translate(-50%, 0); width: 36px; height: 6px; border: 1px solid #101c2d; pointer-events: none; }
+  .explore-map-mini-chart.hidden { display: none; }
+  .explore-map-mini-chart > span { min-width: 0; }
+
+}
+
+/* Full screen takes the whole card: map left, key + panel right (stacked on narrow screens). */
+.explore-map.is-expanded { position: fixed; inset: 0; z-index: 50; border-radius: 0; }
+.explore-map.is-fullscreen {
+  display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-areas: "head key" "tools key" "map panel"; column-gap: 16px; row-gap: 10px;
+  width: 100%; height: 100dvh; margin: 0; padding: 16px; overflow: hidden; border-radius: 0;
+}
+.explore-map.is-fullscreen .explore-map-head { grid-area: head; padding: 0; }
+.explore-map.is-fullscreen .explore-map-hint { display: none; }
+.explore-map.is-fullscreen .explore-map-tools { grid-area: tools; padding: 0; }
+.explore-map.is-fullscreen .explore-map-viewport { grid-area: map; height: auto; min-height: 0; margin: 0; }
+.explore-map.is-fullscreen .explore-map-key { grid-area: key; align-self: end; padding: 0; }
+.explore-map.is-fullscreen .explore-map-panel { grid-area: panel; grid-template-columns: 1fr; align-content: start; margin: 0; overflow: auto; }
+.explore-map.is-fullscreen .explore-map-credit { display: none; }
+@media (max-width: 760px) {
+  .explore-map.is-fullscreen {
+    grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto;
+    grid-template-areas: "tools" "map" "key" "panel"; padding: 10px; row-gap: 8px;
+  }
+  .explore-map.is-fullscreen .explore-map-head { display: none; }
+  .explore-map.is-fullscreen .explore-map-panel { max-height: 32vh; }
+}
+html.explore-map-locked, html.explore-map-locked body { overflow: hidden; }
