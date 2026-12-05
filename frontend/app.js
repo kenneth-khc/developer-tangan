@@ -708,8 +708,8 @@ function renderDirectory() {
 
 
 // ---- Accounts, linked platforms and analysis sessions -----------------------------------------------------------
-// Flow: fill in Analyze → log in → link every platform you pasted (on your profile page) → pick the projects to
-// evaluate → run. Each run is saved as a session in the left dock so you can come back to it.
+// Flow: fill in Analyze → log in → link every platform you pasted (on your profile page) → add target jobs and read
+// their requirements → pick from your projects, ranked by how well they fit those jobs → run. Each run is saved as a session in the left dock so you can come back to it.
 
 const PROTECTED_ROUTES = new Set(["contribute", "rewards", "profile"]);
 const DEMO_EMAIL = "aisyah@example.com";
@@ -720,7 +720,8 @@ let linkReturn = null;          // { platform, handle, opened } when Analyze sen
 let linkTarget = null;          // platform being linked in the link dialog
 let exampleMode = false;        // "Try an example" data skips the ownership check
 let pickedProjects = new Set(); // "GitHub:ml-starter"
-let pickerSeeded = new Set();   // platforms whose pinned projects were already ticked for you
+let jobAnalysis = null;         // requirements read from the target jobs: { text, jobs, requirements }
+let pickerSeededFor = null;     // job text the best-matching projects were last ticked for
 let sessionSeq = 1;
 
 const initials = (name) => String(name).split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0].toUpperCase()).join("") || "?";
@@ -781,27 +782,132 @@ function linkStatusRow(check) {
   return `<li class="ls ok">${platformLogo(platform)}<span class="ls-main">${who}</span><span class="ls-state">${check.example ? "Example data" : "✓ Linked"}</span></li>`;
 }
 
+// ---- Target jobs → requirements → projects ranked by suitability ----
+const MAX_JOBS = 5;
+const STOPWORDS = new Set("a an and are as at be but by can for from has have in into is it its of on or our the this to use using we will with you your able about across all also any build building candidate experience good knowledge skills strong team understanding work working job role junior senior intern internship requirements required preferred responsibilities plus years year".split(" "));
+
+function termsOf(text) {
+  return new Set(String(text).toLowerCase().split(/[^a-z0-9+#.]+/).map((word) => word.replace(/^\.+|\.+$/g, ""))
+    .filter((word) => word.length > 1 && !STOPWORDS.has(word))
+    .map((word) => (word.length > 4 && word.endsWith("s") && !word.endsWith("ss") ? word.slice(0, -1) : word)));
+}
+
+// One job per blank-line-separated block; a block of bare links is one job per link.
+function splitJobs(text) {
+  return text.split(/\n\s*\n/).map((block) => block.trim()).filter(Boolean).flatMap((block) => {
+    const lines = block.split("\n").map((line) => line.trim()).filter(Boolean);
+    return lines.every((line) => /^https?:\/\/\S+$/i.test(line)) ? lines : [block];
+  }).slice(0, MAX_JOBS);
+}
+
+function jobLabel(job, fallback) {
+  if (/^https?:\/\//i.test(job)) {
+    const url = profileHost(job);
+    return url ? `${fallback} · ${url.hostname.replace(/^www\./, "")}` : fallback;
+  }
+  return roleTitle(job, fallback);
+}
+
+// Sample mode: requirements come from the demo assessment that best fits each job. The backend's "understand" stage
+// (JobUnderstanding) does this with the LLM.
+function readJobRequirements(text) {
+  const platforms = profileLines().map(recognizeProfile).filter(Boolean).map((platform) => platform.name);
+  const jobs = splitJobs(text).map((job) => {
+    const template = pickAssessment(job, platforms);
+    return { title: jobLabel(job, template.title), template, terms: termsOf(job) };
+  });
+  const byName = new Map();
+  jobs.forEach((job, index) => {
+    for (const skill of job.template.skills) {
+      const entry = byName.get(skill.name) || { name: skill.name, requirement: skill.requirement, jobs: new Set(), evidence: [], terms: termsOf(`${skill.name} ${skill.requirement}`) };
+      entry.jobs.add(index);
+      entry.evidence.push(...skill.evidence);
+      byName.set(skill.name, entry);
+    }
+  });
+  const requirements = [...byName.values()].sort((a, b) => b.jobs.size - a.jobs.size);
+  return { text, jobs, requirements };
+}
+
+// How well one of your projects fits the jobs: each requirement it shows counts, weighted by how many jobs ask for it.
+// A project already cited as evidence for a requirement is a full match; sharing the requirement's terms is half.
+function scoreProject(platformName, item) {
+  const projectTerms = termsOf(`${item.name.replace(/[-_]/g, " ")} ${item.description} ${item.language}`);
+  const total = jobAnalysis.requirements.reduce((sum, req) => sum + req.jobs.size, 0) || 1;
+  const covers = [];
+  const related = [];
+  let points = 0;
+  for (const req of jobAnalysis.requirements) {
+    const cited = req.evidence.some((evidence) => evidence.source === platformName && evidence.label.split(/[/ ]/)[0] === item.name);
+    const shared = [...req.terms].some((term) => projectTerms.has(term));
+    const weight = cited ? 1 : shared ? 0.5 : 0;
+    if (!weight) continue;
+    points += weight * req.jobs.size;
+    (cited ? covers : related).push(req.name);
+  }
+  const jobTerms = new Set(jobAnalysis.jobs.flatMap((job) => [...job.terms]));
+  const mentions = [...projectTerms].filter((term) => jobTerms.has(term)).length;
+  const score = Math.min(100, Math.round((points / total) * 100) + Math.min(mentions, 3) * 3);
+  return { score, covers, related };
+}
+
+function suitability(score) {
+  if (score >= 35) return { key: "strong", label: "Strong match" };
+  if (score >= 15) return { key: "some", label: "Some match" };
+  if (score > 0) return { key: "weak", label: "Weak match" };
+  return { key: "none", label: "No match" };
+}
+
+function jobsStale() {
+  return !jobAnalysis || jobAnalysis.text !== $("job").value.trim();
+}
+
+function renderJobRequirements() {
+  const stale = jobsStale();
+  const hasJobs = Boolean($("job").value.trim());
+  $("readJobs").textContent = jobAnalysis && stale ? "Read requirements again" : "Read requirements";
+  $("readJobs").disabled = !hasJobs;
+  $("readJobsNote").textContent = jobAnalysis && stale && hasJobs ? "Your jobs changed since you last read them." : "";
+  $("jobReqs").classList.toggle("hidden", stale);
+  if (stale) return;
+  const { jobs, requirements } = jobAnalysis;
+  $("jobReqsWho").textContent = jobs.length === 1 ? "this job asks" : `these ${jobs.length} jobs ask`;
+  $("jobReqsJobs").innerHTML = jobs.length > 1 ? chips(jobs.map((job) => job.title)) : `<p class="muted small">${escapeHTML(jobs[0].title)}</p>`;
+  $("jobReqsList").innerHTML = requirements.map((req) => `<li><strong>${escapeHTML(req.name)}</strong><span class="muted small">${escapeHTML(req.requirement)}${jobs.length > 1 ? ` · in ${req.jobs.size} of ${jobs.length} jobs` : ""}</span></li>`).join("");
+}
+
 function renderPicker(checks) {
   const groups = [...new Map(checks.filter((check) => check.state === "ok" && MOCK.linked_projects[check.platform.name]).map((check) => [check.platform.name, check])).values()];
-  $("projectPicker").classList.toggle("hidden", !groups.length);
-  if (!groups.length) return;
-  for (const { platform } of groups) {
-    if (pickerSeeded.has(platform.name)) continue;
-    pickerSeeded.add(platform.name);
-    MOCK.linked_projects[platform.name].filter((item) => item.pinned).forEach((item) => pickedProjects.add(`${platform.name}:${item.name}`));
+  const ready = !jobsStale();
+  $("projectPicker").classList.toggle("hidden", !groups.length || !ready);
+  const hint = !ready ? "" : !groups.length ? "Link the accounts you pasted and your projects will be ranked here." : "";
+  $("pickerHint").textContent = hint;
+  $("pickerHint").classList.toggle("hidden", !hint || !profileLines().length);
+  if (!groups.length || !ready) return;
+  const ranked = groups.flatMap((check) => MOCK.linked_projects[check.platform.name].map((item) => ({ check, item, key: `${check.platform.name}:${item.name}`, ...scoreProject(check.platform.name, item) })))
+    .sort((a, b) => b.score - a.score || Number(b.item.pinned) - Number(a.item.pinned) || b.item.stars - a.item.stars);
+  // Tick the projects that fit for you, once per set of jobs; your own ticks are kept after that.
+  if (pickerSeededFor !== jobAnalysis.text) {
+    pickerSeededFor = jobAnalysis.text;
+    const matching = ranked.filter((entry) => entry.score >= 15);
+    pickedProjects = new Set((matching.length ? matching : ranked.filter((entry) => entry.item.pinned)).map((entry) => entry.key));
   }
-  let total = 0;
   let picked = 0;
-  $("pickerGroups").innerHTML = groups.map(({ platform, handle, linked }) => {
-    const items = MOCK.linked_projects[platform.name];
-    total += items.length;
-    return `<fieldset class="picker-group"><legend>${platformLogo(platform)}${escapeHTML(platform.name)} <span class="muted small">@${escapeHTML(linked?.handle || handle)}</span></legend>${items.map((item) => {
-      const key = `${platform.name}:${item.name}`;
-      if (pickedProjects.has(key)) picked++;
-      return `<label class="pick"><input type="checkbox" data-pick="${escapeHTML(key)}" ${pickedProjects.has(key) ? "checked" : ""} /><span class="pick-main"><strong>${escapeHTML(item.name)}</strong>${item.pinned ? '<span class="pin">Pinned</span>' : ""}<span class="muted small">${escapeHTML(item.description)}</span></span><span class="pick-meta muted small">${escapeHTML(item.language)}${item.stars ? ` · ★ ${item.stars}` : ""}</span></label>`;
-    }).join("")}</fieldset>`;
+  $("pickerGroups").innerHTML = ranked.map(({ check, item, key, score, covers, related }) => {
+    if (pickedProjects.has(key)) picked++;
+    const fit = suitability(score);
+    const handle = check.linked?.handle || check.handle;
+    return `<li><label class="pick fit-${fit.key}"><input type="checkbox" data-pick="${escapeHTML(key)}" ${pickedProjects.has(key) ? "checked" : ""} />${platformLogo(check.platform)}<span class="pick-main"><strong>${escapeHTML(item.name)}</strong><span class="fit-badge">${fit.label}</span>${item.pinned ? '<span class="pin">Pinned</span>' : ""}<span class="muted small">${escapeHTML(item.description)}</span>${covers.length ? `<span class="pick-covers small">Shows: ${covers.map(escapeHTML).join(", ")}</span>` : ""}${related.length ? `<span class="pick-covers muted small">Related: ${related.map(escapeHTML).join(", ")}</span>` : ""}</span><span class="pick-meta muted small"><span class="fit-score">${score}%</span>${escapeHTML(check.platform.name)}${handle ? ` @${escapeHTML(handle)}` : ""} · ${escapeHTML(item.language)}${item.stars ? ` · ★ ${item.stars}` : ""}</span></label></li>`;
   }).join("");
-  $("pickerCount").textContent = `${picked} of ${total} selected`;
+  $("pickerCount").textContent = `${picked} of ${ranked.length} selected`;
+}
+
+function readJobs() {
+  const text = $("job").value.trim();
+  if (!text) return false;
+  jobAnalysis = readJobRequirements(text);
+  renderAnalyzeForm();
+  return true;
 }
 
 function pickerKeys() {
@@ -815,12 +921,14 @@ function renderAnalyzeForm() {
   const retired = [...new Map(checks.filter((check) => check.retired).map((check) => [check.retired.name, check.retired])).values()];
   $("profileRetired").innerHTML = retired.map((platform) => escapeHTML(platform.message)).join("<br>");
   $("profileRetired").classList.toggle("hidden", !retired.length);
+  renderJobRequirements();
   renderPicker(checks);
   const linkedOk = lines.length > 0 && checks.every((check) => ["ok", "retired"].includes(check.state));
+  const jobsRead = !jobsStale();
   const keys = pickerKeys();
   $("stepLink").className = linkedOk ? "done" : lines.length ? "current" : "";
-  $("stepPick").className = linkedOk && (!keys || keys.length) ? "done" : linkedOk ? "current" : "";
-  $("stepJob").className = $("job").value.trim() ? "done" : linkedOk ? "current" : "";
+  $("stepJob").className = jobsRead ? "done" : linkedOk || $("job").value.trim() ? "current" : "";
+  $("stepPick").className = linkedOk && jobsRead && (!keys || keys.length) ? "done" : linkedOk && jobsRead ? "current" : "";
   renderDockLinks(checks);
 }
 
@@ -896,7 +1004,8 @@ function clearAnalyzeForm() {
   $("analyzeForm").reset();
   setResume(null);
   pickedProjects = new Set();
-  pickerSeeded = new Set();
+  jobAnalysis = null;
+  pickerSeededFor = null;
   exampleMode = false;
   showError("analysisError", "");
   $("results").classList.add("hidden");
@@ -917,8 +1026,9 @@ function loadSession(id) {
   $("profiles").value = item.profiles;
   $("job").value = item.job;
   $("analysisLocation").value = item.location || "all";
+  jobAnalysis = readJobRequirements(item.job.trim());
   pickedProjects = new Set(item.projects || []);
-  pickerSeeded = new Set(Object.keys(MOCK.linked_projects));
+  pickerSeededFor = jobAnalysis.text;
   renderAnalyze();
   renderAssessment(item.result, item.warnings, true);
   $("dockBody").classList.remove("open");
@@ -1135,6 +1245,9 @@ $("pickerGroups").addEventListener("change", (event) => {
   renderAnalyzeForm();
 });
 $("job").addEventListener("input", renderAnalyzeForm);
+$("readJobs").addEventListener("click", () => {
+  if (readJobs()) ($("projectPicker").classList.contains("hidden") ? $("jobReqs") : $("projectPicker")).scrollIntoView({ block: "nearest", behavior: "smooth" });
+});
 $("profileEdit").addEventListener("click", openAccountModal);
 $("profileLogout").addEventListener("click", logout);
 
@@ -1479,7 +1592,7 @@ $("fillSample").addEventListener("click", () => {
   exampleMode = true;
   $("profiles").value = MOCK.sample.profiles;
   $("job").value = MOCK.sample.job;
-  renderAnalyzeForm();
+  readJobs();
   runAnalysis({ profiles: MOCK.sample.profiles, job: MOCK.sample.job, resume: null, location: $("analysisLocation").value, projects: pickerKeys(), example: true });
 });
 $("resume").addEventListener("change", () => pickResume($("resume").files[0]));
@@ -1518,9 +1631,15 @@ $("analyzeForm").addEventListener("submit", (event) => {
   if (unlinked) return showError("analysisError", `Link your ${unlinked.platform.name} account before analyzing it: press "Link ${unlinked.platform.name}" next to the profile.`);
   const mismatch = checks.find((check) => check.state === "mismatch");
   if (mismatch) return showError("analysisError", `${mismatch.line} isn't your linked ${mismatch.platform.name} account (@${mismatch.linked.handle}). You can only analyze profiles you own.`);
+  if (!$("job").value.trim()) return showError("analysisError", "Add at least one target job: a posting link, its description, or the role you want.");
+  if (jobsStale()) {
+    // Show the requirements and the ranked projects first, so you choose what gets evaluated.
+    readJobs();
+    $("projectPicker").classList.contains("hidden") ? $("jobReqs").scrollIntoView({ block: "nearest", behavior: "smooth" }) : $("projectPicker").scrollIntoView({ block: "nearest", behavior: "smooth" });
+    if (!$("projectPicker").classList.contains("hidden")) return showError("analysisError", "We ranked your projects for these jobs. Check which ones to evaluate, then press Analyze my fit again.");
+  }
   const projects = pickerKeys();
   if (projects && !projects.length) return showError("analysisError", "Pick at least one project to evaluate.");
-  if (!$("job").value.trim()) return showError("analysisError", "Add a target job or a short description of the role.");
   runAnalysis({ profiles: $("profiles").value, job: $("job").value, resume: resumeFile, location: $("analysisLocation").value, projects, example: exampleMode });
 });
 

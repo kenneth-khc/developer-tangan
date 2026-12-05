@@ -79,8 +79,8 @@
           <form class="card form" id="analyzeForm">
             <ol class="an-steps" aria-label="Steps">
               <li id="stepLink"><span>1</span>Link accounts</li>
-              <li id="stepPick"><span>2</span>Choose projects</li>
-              <li id="stepJob"><span>3</span>Set a target job</li>
+              <li id="stepJob"><span>2</span>Add target jobs</li>
+              <li id="stepPick"><span>3</span>Choose projects</li>
             </ol>
             <label for="profiles">Your public profiles</label>
             <textarea id="profiles" rows="3" required placeholder="One profile link per line, e.g. https://github.com/your-name" aria-describedby="profileHint"></textarea>
@@ -88,12 +88,6 @@
             <ul class="link-status" id="detected" aria-live="polite"></ul>
 
             <p id="profileRetired" class="muted small field-hint hidden"></p>
-
-            <div class="project-picker hidden" id="projectPicker">
-              <p class="picker-title">Projects to evaluate <span class="muted small" id="pickerCount"></span></p>
-              <p class="muted small field-hint">Pinned projects are picked for you. Untick anything that doesn't show your current skills, like old coursework.</p>
-              <div id="pickerGroups"></div>
-            </div>
 
             <label for="resume">Resume <span class="muted">(optional)</span></label>
             <input id="resume" class="visually-hidden" type="file" accept=".pdf,.txt" aria-describedby="resumeHint" />
@@ -104,8 +98,26 @@
             </div>
             <p id="resumeHint" class="muted small field-hint">PDF or .txt up to 5 MB; its projects and repo links count as evidence.</p>
 
-            <label for="job">Target job</label>
-            <textarea id="job" rows="4" required placeholder="Paste a job posting link, the requirements text, or describe the role you want."></textarea>
+            <label for="job">Target jobs</label>
+            <textarea id="job" rows="5" required placeholder="Paste job posting links (one per line) or job descriptions. Leave a blank line between descriptions." aria-describedby="jobHint"></textarea>
+            <p id="jobHint" class="muted small field-hint">Up to 5 jobs. We read what they ask for, then rank your projects by how well they show it.</p>
+            <div class="form-inline-actions">
+              <button type="button" class="btn" id="readJobs">Read requirements</button>
+              <span class="muted small" id="readJobsNote" aria-live="polite"></span>
+            </div>
+
+            <div class="job-reqs hidden" id="jobReqs" aria-live="polite">
+              <p class="picker-title">What <span id="jobReqsWho">this job asks</span> for</p>
+              <div id="jobReqsJobs"></div>
+              <ul class="req-chips" id="jobReqsList"></ul>
+            </div>
+
+            <div class="project-picker hidden" id="projectPicker">
+              <p class="picker-title">Your projects, ranked for these jobs <span class="muted small" id="pickerCount"></span></p>
+              <p class="muted small field-hint">The best matches are ticked for you. Untick anything that doesn't show your current skills, like old coursework.</p>
+              <ol class="picker-ranked" id="pickerGroups"></ol>
+            </div>
+            <p id="pickerHint" class="muted small field-hint hidden"></p>
 
             <label for="analysisLocation">Find opportunities near</label>
             <select id="analysisLocation"></select>

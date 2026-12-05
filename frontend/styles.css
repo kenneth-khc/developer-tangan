@@ -1158,6 +1158,24 @@ main:has(#view-analyze:not(.hidden)) { max-width: 1240px; }
 .pick-main .muted { flex-basis: 100%; }
 .pin { padding: 0 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 700; }
 .pick-meta { margin-left: auto; white-space: nowrap; }
+.form-inline-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; }
+.job-reqs { margin-top: 14px; padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
+.job-reqs .chips { margin: 6px 0 0; }
+.job-reqs > p.muted { margin: 4px 0 0; }
+.req-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
+.req-chips li { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); font-size: 13px; line-height: 1.35; }
+.picker-ranked { margin: 12px 0 0; padding: 0; list-style: none; counter-reset: rank; }
+.picker-ranked li { counter-increment: rank; }
+.picker-ranked .pick::before { content: counter(rank); flex: none; width: 18px; color: var(--muted); font-size: 12px; font-weight: 700; text-align: right; }
+.picker-ranked .pick .platform-logo { width: 18px; height: 18px; flex: none; }
+.pick-meta { display: grid; justify-items: end; gap: 2px; }
+.fit-score { font-size: 15px; font-weight: 700; color: var(--text); }
+.fit-badge { padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 700; background: var(--border); color: var(--muted); }
+.fit-strong .fit-badge { background: var(--ok-soft); color: var(--ok); }
+.fit-some .fit-badge { background: var(--warn-soft); color: var(--warn); }
+.fit-strong .fit-score { color: var(--ok); }
+.fit-none { opacity: .75; }
+.pick-covers { flex-basis: 100%; color: var(--text); }
 
 /* Profile page */
 .profile-return { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 16px; margin-bottom: 16px; border-color: var(--accent); background: var(--accent-soft); }
