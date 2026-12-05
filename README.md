@@ -4,10 +4,10 @@ See yourself the way employers do: link your public profiles and a target job, a
 requirement against the evidence in your work, suggests projects for the gaps, and finds events, resources and jobs
 that fit your current level.
 
-The web app (`ui-preview/`) runs as a demo on bundled sample data, so it needs nothing but Node.js:
+The web app (`frontend/`) runs as a demo on bundled sample data, so it needs nothing but Node.js:
 
 ```bash
-cd ui-preview && npm install && npm run dev    # open http://localhost:5173
+cd frontend && npm install && npm run dev    # open http://localhost:5173
 ```
 
 The backend (`backend/`, FastAPI) is optional for the demo: it powers the Explore map's **Live API** mode. It uses

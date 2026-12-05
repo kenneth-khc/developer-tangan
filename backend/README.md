@@ -2,7 +2,7 @@
 
 This service has two APIs:
 
-- **`/api`** is for the DeveloperTangan web app (`../ui-preview`). You send profile links, a resume and a target job; the API returns `202 {id}`, and you poll `GET /api/analyze/{id}`. Free cloud models judge each requirement against BM25-retrieved evidence, and grounding rules are enforced in code. The result also includes project ideas, learning resources, and jobs (live from SerpAPI, or seeded demo postings). The contract, pipeline and grounding rules are in [CLAUDE.md](CLAUDE.md).
+- **`/api`** is for the DeveloperTangan web app (`../frontend`). You send profile links, a resume and a target job; the API returns `202 {id}`, and you poll `GET /api/analyze/{id}`. Free cloud models judge each requirement against BM25-retrieved evidence, and grounding rules are enforced in code. The result also includes project ideas, learning resources, and jobs (live from SerpAPI, or seeded demo postings). The contract, pipeline and grounding rules are in [CLAUDE.md](CLAUDE.md).
 - **`/v1`** is for programs. It is the Job Fit Analyzer described below.
 
 Parses a candidate's **GitHub, GitLab, Stack Overflow, Codeforces, Hugging Face, Kaggle**, personal **websites** and **resume** (PDF, DOCX or TXT) into one profile, then scores it against a **job** given as a **title and description**. Both are required; job links are not read. The result includes a plain-language report (summary, strengths, gaps, next steps). An optional **AI mode** lets a cloud model (free tiers by default, switchable by configuration) read the job, judge the evidence and suggest three portfolio projects for the job: easy (a weekend), medium (just enough to close the gaps) and hard (an overkill showcase).

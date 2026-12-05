@@ -38,7 +38,7 @@ allowance needs a billing account with a card. Hugging Face Docker Spaces now ne
 ## Deploy on Render (free)
 
 The repository's root `render.yaml` deploys the DeveloperTangan demo as two free services: this backend
-(`developer-tangan-api`) and the `ui-preview` frontend as a static site (`developer-tangan`).
+(`developer-tangan-api`) and the `frontend` web app as a static site (`developer-tangan`).
 
 1. Push this repository to GitHub (the `.env` file is git-ignored; never commit keys).
 2. In Render: **New → Blueprint**, pick the repository. Render reads `render.yaml`: a free Python web
@@ -160,7 +160,7 @@ a provider, set it in `LLM_<NAME>_EXTRA`.
 - The AI providers have been tested against mock servers and canned answers, not live (no keys on the
   development machine). This includes the LangChain `ChatOpenAI` client and `with_fallbacks` chain. Run one real analysis per provider after adding keys, and check `analysis` in the
   response.
-- The `ui-preview` static site and the two-service `render.yaml` haven't been deployed or built here (no
+- The `frontend` static site and the two-service `render.yaml` haven't been deployed or built here (no
   `node_modules` on the development machine).
 - The Docker image hasn't been built here (no Docker on the development machine). The same pinned
   requirements were installed in a clean Python 3.14 environment, and the app was started on `$PORT` and

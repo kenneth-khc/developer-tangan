@@ -6,7 +6,7 @@
 > resources, and jobs that fit your current level.
 
 This draft describes the code on `main` / `joon_backend`. It brings together the parts that are documented
-separately in `backend/CLAUDE.md`, `backend/README.md`, `backend/DEPLOY.md` and `ui-preview/README.md`. Where they
+separately in `backend/CLAUDE.md`, `backend/README.md`, `backend/DEPLOY.md` and `frontend/README.md`. Where they
 go into more detail, this document links to them.
 
 ---
@@ -15,7 +15,7 @@ go into more detail, this document links to them.
 
 ```
                         ┌──────────────────────────────────────────────┐
-  Browser  ───────────► │ ui-preview/   React + TypeScript (Vite build) │   Render: static site
+  Browser  ───────────► │ frontend/     React + TypeScript (Vite build) │   Render: static site
                         └───────────────┬──────────────────────────────┘   (developer-tangan-web)
                                         │ fetch() JSON over HTTPS
                                         │ Authorization: Bearer <token> (accounts)
@@ -45,9 +45,8 @@ go into more detail, this document links to them.
 | Path | Status | What it is |
 |---|---|---|
 | `backend/` | **Current** | The FastAPI service: parsers, RAG pipeline, LLM chains, accounts, SQLite. |
-| `ui-preview/` | **Current** | The web app (React + Vite + Tailwind + shadcn/ui + Magic UI). Deployed as the static site. |
+| `frontend/` | **Current** | The web app (React + Vite + Tailwind + shadcn/ui + Magic UI). Deployed as the static site. |
 | `render.yaml` | **Current** | Render Blueprint that deploys both services. |
-| `frontend/` | Legacy | The first prototype UI (vanilla HTML/CSS/JS). Still in the repo; not deployed by `render.yaml`. |
 | `map-demo/` | Tool | Offline Malaysia map generator (`map.py`, needs shapely) and a standalone demo. Synthetic data. |
 | `idea.txt`, `slide_ok.html` | Stale | Original spec and pitch deck. They describe a local Ollama model, which is no longer used. |
 | `CLAUDE.md`, `README.md` (root) | Stale | Describe the old Ollama backend. `backend/CLAUDE.md` is the accurate guide. |
@@ -103,7 +102,7 @@ backend/tests/   pytest; never touches the network or a real model
 
 | | `/api` | `/v1` |
 |---|---|---|
-| For | The web app (`ui-preview`) | Other programs (the original "Job Fit Analyzer") |
+| For | The web app (`frontend`) | Other programs (the original "Job Fit Analyzer") |
 | Style | Asynchronous: start, then poll for progress | Synchronous: one request, one `FitReport` |
 | Job input | Text, a job URL, or just a role name | Title + description (≥ 50 chars) |
 | Engine | The RAG pipeline (below), with the rules engine as fallback | Rules engine by default; `mode=ai` adds model judgements |
@@ -211,10 +210,10 @@ above, including accounts.
 
 ---
 
-## 5. Frontend (`ui-preview/`)
+## 5. Frontend (`frontend/`)
 
 ```
-ui-preview/src/
+frontend/src/
   main.tsx, App.tsx      app shell, hash routing (#home, #analyze, #explore, #contribute, #rewards), the Analyze page
   views/                 Home.tsx (landing page), Explore.tsx, Contribute.tsx
   lib/explore-data.ts,   Explore's sample figures and its 3D/2D Malaysia map (three.js)
@@ -245,7 +244,7 @@ analyses in the browser (`mock.ts`), labelled as sample data. That keeps demos w
 ### 6.1 An analysis
 
 ```
-ui-preview                                  backend
+frontend                                    backend
     │  GET /api/static  (3 s timeout) ──────────►  seed lists (platforms, niches, events…)
     │  POST /api/analyze (multipart) ───────────►  202 {id}; pipeline starts in the background
     │  GET /api/analyze/{id}   every 1.5 s ─────►  {status, stage, stages[], warnings[]}
@@ -288,7 +287,7 @@ The interactive version is at `/docs` on the running backend.
                 schedule, posted, via, remote }] }
 ```
 
-It's defined in `backend/app/pipeline/result.py` and mirrored in `ui-preview/src/lib/api.ts`. **To change it,
+It's defined in `backend/app/pipeline/result.py` and mirrored in `frontend/src/lib/api.ts`. **To change it,
 update both files and `backend/CLAUDE.md` together.**
 
 ### 6.4 Errors and CORS
@@ -317,7 +316,7 @@ uv run uvicorn app.main:app --reload
 **Frontend** (port 5173):
 
 ```bash
-cd ui-preview
+cd frontend
 npm install
 npm run dev                   # http://localhost:5173 ; /api is proxied to :8000
 ```
@@ -337,7 +336,7 @@ LLM_PROVIDERS=mock DATA_SOURCE=demo uv run uvicorn app.main:app
 | Service | Type | Build / start |
 |---|---|---|
 | `developer-tangan-api` | Python web service, root `backend/` | `pip install -r requirements.txt`; `uvicorn app.main:app --workers 1 ...`; health check `/api/health` |
-| `developer-tangan` | Static site, root `ui-preview/` | `npm ci && npm run build`, publishes `dist/` |
+| `developer-tangan` | Static site, root `frontend/` | `npm ci && npm run build`, publishes `dist/` |
 
 **Steps:**
 1. Render → **New → Blueprint** → pick the repo and branch.
@@ -405,5 +404,5 @@ All settings are optional. The full list is in `backend/.env.example`.
 | `backend/CLAUDE.md` | Backend internals: the full `/api` and `/v1` references, pipeline rules, conventions |
 | `backend/README.md` | `/v1` usage and examples |
 | `backend/DEPLOY.md` | Deployment, costs, free-tier limits, model presets |
-| `ui-preview/README.md` | Frontend details and components |
+| `frontend/README.md` | Frontend details and components |
 | `/docs` on a running backend | Interactive API reference |

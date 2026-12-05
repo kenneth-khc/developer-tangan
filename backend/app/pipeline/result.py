@@ -1,5 +1,5 @@
 """API and result models. The analysis result mirrors the shape the frontend renderers expect
-(formerly MOCK.assessments.* in frontend/data.js), plus `seniority`.
+(formerly MOCK.assessments.* in the old vanilla prototype's data.js), plus `seniority`.
 """
 
 from typing import Literal
