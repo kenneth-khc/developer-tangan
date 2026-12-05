@@ -6,20 +6,37 @@ Errors on /api use FastAPI's `{"detail": "..."}` (what the frontend reads); /v1 
 
 import asyncio
 import os
+import time
 import uuid
 from typing import Literal
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 
 from app.auth import LINKS_PER_USER, OptionalSession, usable_links
+from app.jobs.market import NICHE_QUERIES, market_view, refresh_market
+from app.jobs.market import is_stale as market_is_stale
 from app.pipeline.pipeline import STAGE_LABELS, STAGES, AnalysisInput
 from app.pipeline.result import AnalysisCreated, AnalysisStatus, StageStatus
 from app.scrapers.registry import MAX_PROFILES, RETIRED_PLATFORMS
+from app.supply import is_stale as supply_is_stale
+from app.supply import refresh_supply
+from app.supply.github import NICHE_LANGUAGES
 
 router = APIRouter(prefix="/api", tags=["frontend"])
 MAX_RESUME_BYTES = 5 * 1024 * 1024
 RESUME_TYPES = (".pdf", ".docx", ".txt", ".md")
 INTERNAL_STATIC = ("resources", "demo_jobs")  # catalogs the pipeline uses; not served
+MIN_MANUAL_REFRESH_SECONDS = 3600  # the Explore map's refresh buttons: at most one forced refresh an hour
+
+
+def _market_off(settings) -> str | None:
+    """Why live demand is off, or None when it's on. DATA_SOURCE=demo (e.g. the free Render deploy, whose /tmp database
+    is wiped on every restart) must not spend 12 SerpAPI searches each time the service wakes up."""
+    if not settings.serpapi_key:
+        return "Live market data is off: the server has no SERPAPI_KEY."
+    if settings.default_source == "demo":
+        return "Live market data is off: the server runs on demo data (DATA_SOURCE=demo)."
+    return None
 
 
 @router.get("/health")
@@ -120,3 +137,112 @@ async def analysis_status(analysis_id: str, request: Request) -> AnalysisStatus:
         error=row["error"],
         result=row["result"],
     )
+
+
+# ---- Explore map: live demand (SerpAPI postings) ---------------------------------------------------------------
+
+
+def _start_market_refresh(state) -> None:
+    if state.market_task and not state.market_task.done():
+        return
+    niches = [niche["name"] for niche in state.db.get_static("niches") or []]
+    state.market_task = asyncio.create_task(refresh_market(state.client, state.db, state.settings, niches))
+
+
+@router.get("/market")
+async def market(request: Request) -> dict:
+    """Live postings behind the Explore map. Starts a background refresh when the snapshot is older than
+    MARKET_REFRESH_DAYS (or missing); the response then says status="refreshing" and the client polls."""
+    state = request.app.state
+    settings = state.settings
+    refreshing = bool(state.market_task and not state.market_task.done())
+    off = _market_off(settings)
+    if not off and not refreshing and market_is_stale(state.db.get_market(), settings):
+        _start_market_refresh(state)
+        refreshing = True
+    view = market_view(state.db, settings)
+    if off:
+        status, message = "disabled", off
+    elif refreshing:
+        status, message = "refreshing", "Fetching live job postings…"
+    else:
+        status, message = ("ready" if view["postings"] else "empty"), None
+    return {
+        "status": status,
+        "message": message,
+        "refreshed_at": view["refreshed_at"],
+        "refresh_days": settings.market_refresh_days,
+        "searches_used": view["searches_used"],
+        "warnings": view["warnings"],
+        "niches": list(NICHE_QUERIES),
+        "postings": view["postings"],
+    }
+
+
+@router.post("/market/refresh", status_code=202)
+async def market_refresh(request: Request) -> dict:
+    state = request.app.state
+    if off := _market_off(state.settings):
+        raise HTTPException(400, off)
+    snapshot = state.db.get_market()
+    if snapshot and time.time() - snapshot["refreshed_at"] < MIN_MANUAL_REFRESH_SECONDS:
+        raise HTTPException(429, "The market was refreshed less than an hour ago; try again later.")
+    _start_market_refresh(state)
+    return {"status": "refreshing"}
+
+
+# ---- Explore map: talent supply (GitHub developers + OpenDOSM workforce) -----------------------------------------
+
+
+def _start_supply_refresh(state) -> None:
+    if state.supply_task and not state.supply_task.done():
+        return
+    states = state.db.get_static("states") or []
+    state.supply_task = asyncio.create_task(refresh_supply(state.client, state.db, state.settings, states))
+
+
+@router.get("/supply")
+async def supply(request: Request) -> dict:
+    """Developer supply per state and niche (GitHub) with official workforce context (OpenDOSM). Starts a background
+    refresh when the snapshot is older than SUPPLY_REFRESH_DAYS (or missing/incomplete); poll while "refreshing"."""
+    state = request.app.state
+    settings = state.settings
+    refreshing = bool(state.supply_task and not state.supply_task.done())
+    snapshot = state.db.get_supply()
+    if not refreshing and supply_is_stale(snapshot, settings):
+        _start_supply_refresh(state)
+        refreshing = True
+        snapshot = state.db.get_supply()
+    snapshot = snapshot or {}
+    github, workforce = snapshot.get("github"), snapshot.get("workforce")
+    if refreshing:
+        status, message = "refreshing", "Counting GitHub developers and loading OpenDOSM workforce figures…"
+    elif github or workforce:
+        status, message = "ready", None
+    else:
+        status, message = "empty", "Supply data couldn't be loaded; see the warnings."
+    return {
+        "status": status,
+        "message": message,
+        "refreshed_at": snapshot.get("refreshed_at"),
+        "refresh_days": settings.supply_refresh_days,
+        "progress": snapshot.get("progress") if refreshing else None,
+        "warnings": snapshot.get("warnings", []),
+        "niche_languages": NICHE_LANGUAGES,
+        "github": github,
+        "workforce": workforce,
+    }
+
+
+@router.post("/supply/refresh", status_code=202)
+async def supply_refresh(request: Request) -> dict:
+    state = request.app.state
+    snapshot = state.db.get_supply()
+    if (
+        snapshot
+        and snapshot.get("refreshed_at")
+        and time.time() - snapshot["refreshed_at"] < MIN_MANUAL_REFRESH_SECONDS
+    ):
+        raise HTTPException(429, "Supply was refreshed less than an hour ago; try again later.")
+    _start_supply_refresh(state)
+    return {"status": "refreshing"}
