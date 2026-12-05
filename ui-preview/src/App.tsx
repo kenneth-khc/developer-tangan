@@ -18,10 +18,11 @@ import {
   X,
 } from "lucide-react"
 
-import { api, type AnalysisStatus, type AssessmentResult, type EventItem, type Evidence, type Job, type Project, type StaticData, type Tier } from "@/lib/api"
-import { dateLabel, today } from "@/lib/format"
+import { api, type AnalysisStatus, type AssessmentResult, type EventItem, type Evidence, type Project, type StaticData, type Tier } from "@/lib/api"
+import { dateLabel, safeUrl, today } from "@/lib/format"
 import { MOCK_STATIC, runMockAnalysis, type MockInput } from "@/lib/mock"
 import { cn } from "@/lib/utils"
+import { JobCard, Section } from "@/components/job"
 import { Contribute } from "@/views/Contribute"
 import { Explore } from "@/views/Explore"
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
@@ -64,8 +65,6 @@ const PLATFORM_LOGOS: Record<string, string> = {
 // as GitHub shows its own mark on its dark theme.
 const DARK_LOGOS = new Set(["GitHub", "Devpost"])
 const RESUME_MAX_BYTES = 5 * 1024 * 1024
-
-const safeUrl = (url: string) => (/^https?:\/\//i.test(url || "") ? url : "")
 
 function profileHost(value: string): string | null {
   try {
@@ -126,9 +125,9 @@ const HEROES: Record<Route, { badge: string; title: string; text: string }> = {
     text: "Paste your public profiles and the job you want — we map your evidence to every requirement and rate it in three tiers.",
   },
   explore: {
-    badge: "Malaysia's tech landscape",
-    title: "Explore where tech is growing.",
-    text: "Compare demand across niches, then find events, communities and institutions near you before committing to a goal.",
+    badge: "Malaysia's tech job market",
+    title: "Explore where tech is hiring.",
+    text: "See where each niche is hiring across Malaysia on a live 3D map, then find events, communities and institutions near you before committing to a goal.",
   },
   contribute: {
     badge: "Community-powered event feed",
@@ -221,7 +220,7 @@ export default function App() {
         {data && (
           <>
             <div hidden={route !== "analyze"}><Analyze data={data} live={live} events={events} /></div>
-            <div hidden={route !== "explore"}><Explore data={data} events={events} /></div>
+            <div hidden={route !== "explore"}><Explore data={data} events={events} live={live} active={route === "explore"} notify={notify} /></div>
             <div hidden={route !== "contribute"}>
               <Contribute data={data} events={events} onPublish={(event) => setEvents((list) => [...list, event])} notify={notify} />
             </div>
@@ -802,7 +801,7 @@ function Results({ result, warnings, mock, location, events }: { result: Assessm
           <CardContent>
             {result.jobs.length ? (
               <div className="grid gap-4 md:grid-cols-3">
-                {result.jobs.map((job) => <JobCard key={job.url + job.title} job={job} />)}
+                {result.jobs.map((job) => <JobCard key={job.url + job.title} job={job} badge={<TierBadge tier={job.tier} label={JOB_TIERS[job.tier]} />} />)}
               </div>
             ) : (
               <p className="text-sm text-muted-foreground">No live job postings right now. See the notes above.</p>
@@ -846,15 +845,6 @@ function TierBadge({ tier, label }: { tier: Tier; label?: string }) {
     <span className={cn("inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset", TIERS[tier].badge)}>
       {label ?? TIERS[tier].label}
     </span>
-  )
-}
-
-function Section({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="grid gap-2">
-      <p className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">{label}</p>
-      {children}
-    </div>
   )
 }
 
@@ -991,76 +981,4 @@ function Upskilling({ result, location, events }: { result: AssessmentResult; lo
       </Section>
     </>
   )
-}
-
-function JobCard({ job }: { job: Job }) {
-  const [open, setOpen] = useState(false)
-  const url = safeUrl(job.url)
-  const meta = [job.location, job.schedule, job.remote ? "Remote-friendly" : "", job.posted].filter(Boolean)
-  return (
-    <>
-      <div className="flex flex-col gap-2 rounded-xl border p-4 transition-shadow hover:shadow-md">
-        <TierBadge tier={job.tier} label={JOB_TIERS[job.tier]} />
-        <h3 className="mt-1 leading-snug font-semibold">{job.title}</h3>
-        <p className="text-sm">{job.company}</p>
-        <p className="text-xs text-muted-foreground">{job.location}</p>
-        <div className="mt-auto flex items-center justify-between pt-2">
-          <span className="text-xs">{job.salary}</span>
-          <Button size="sm" variant="outline" onClick={() => setOpen(true)}>Details</Button>
-        </div>
-      </div>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[85svh] gap-5 overflow-y-auto p-6 sm:max-w-2xl sm:p-8">
-          <DialogHeader className="pr-6">
-            <div><TierBadge tier={job.tier} label={JOB_TIERS[job.tier]} /></div>
-            <DialogTitle className="pt-1">{job.title}</DialogTitle>
-            <DialogDescription>
-              <span className="font-medium text-foreground">{job.company}</span> · {meta.join(" · ")}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex flex-wrap gap-1.5">
-            {[job.salary, job.via ? `via ${job.via}` : ""].filter(Boolean).map((fact) => (
-              <Badge key={fact} variant="secondary">{fact}</Badge>
-            ))}
-          </div>
-          <JobText text={job.description} />
-          {(job.highlights ?? []).map((h) => (
-            <Section key={h.title} label={h.title}>
-              <ul className="list-disc pl-5 text-sm">{h.items.map((item) => <li key={item}>{item}</li>)}</ul>
-            </Section>
-          ))}
-          {url && (
-            <div className="flex justify-end">
-              <Button asChild>
-                <a href={url} target="_blank" rel="noopener noreferrer">View full posting <ArrowUpRight /></a>
-              </Button>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
-    </>
-  )
-}
-
-// Cleaned job text (see clean_description): blank lines separate blocks, bullets start with "• ".
-function JobText({ text }: { text: string }) {
-  const blocks: ReactNode[] = []
-  let bullets: string[] = []
-  const lines = String(text || "").split("\n").map((l) => l.trim())
-  const flush = () => {
-    if (bullets.length) blocks.push(<ul key={blocks.length} className="list-disc pl-5">{bullets.map((b) => <li key={b}>{b}</li>)}</ul>)
-    bullets = []
-  }
-  lines.forEach((line, i) => {
-    if (!line) return flush()
-    if (line.startsWith("• ")) return void bullets.push(line.slice(2))
-    flush()
-    const field = line.match(/^([A-Z][\w &/-]{1,24}):\s+(.+)$/)
-    const next = lines.slice(i + 1).find(Boolean)
-    if (field) blocks.push(<p key={blocks.length}><strong>{field[1]}:</strong> {field[2]}</p>)
-    else if (next && line.length <= 48 && !/[.!?,;:]$/.test(line)) blocks.push(<h5 key={blocks.length} className="pt-2 font-semibold">{line}</h5>)
-    else blocks.push(<p key={blocks.length}>{line}</p>)
-  })
-  flush()
-  return <div className="grid gap-2 text-sm leading-relaxed text-foreground/90">{blocks}</div>
 }

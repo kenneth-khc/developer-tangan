@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS chunks (
 CREATE TABLE IF NOT EXISTS job_cache (key TEXT PRIMARY KEY, fetched_at REAL NOT NULL, payload TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS documents_session ON documents(session_id);
 CREATE TABLE IF NOT EXISTS market (id INTEGER PRIMARY KEY CHECK (id = 1), payload TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS supply (id INTEGER PRIMARY KEY CHECK (id = 1), payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS llm_cache (key TEXT PRIMARY KEY, created_at REAL NOT NULL, payload TEXT NOT NULL);
 """
 
@@ -139,6 +140,14 @@ class Database:
 
     def set_market(self, snapshot: dict) -> None:
         self.execute("INSERT OR REPLACE INTO market (id, payload) VALUES (1, ?)", (json.dumps(snapshot),))
+
+    # Explore-map talent supply snapshot (latest only)
+    def get_supply(self) -> dict | None:
+        rows = self.query("SELECT payload FROM supply WHERE id = 1")
+        return json.loads(rows[0]["payload"]) if rows else None
+
+    def set_supply(self, snapshot: dict) -> None:
+        self.execute("INSERT OR REPLACE INTO supply (id, payload) VALUES (1, ?)", (json.dumps(snapshot),))
 
     # LLM response cache
     def get_llm_cache(self, key: str, max_age_seconds: float) -> Any:

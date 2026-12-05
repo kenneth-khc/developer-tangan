@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     # Explore map: live demand from SerpAPI (pages per niche x 6 niches searches per refresh)
     market_pages_per_niche: int = 2
     market_refresh_days: float = 7.0
+    # Explore map: talent supply (GitHub developer counts + OpenDOSM workforce), refreshed in the background
+    supply_refresh_days: float = 7.0
 
     # Kaggle official API: either the newer single token or the legacy username + key pair
     kaggle_api_token: str | None = None
