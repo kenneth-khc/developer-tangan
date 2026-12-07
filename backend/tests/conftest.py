@@ -237,3 +237,31 @@ def mock_github(respx_mock, user: str = "aisyah-dev") -> None:
     respx_mock.get(f"{api}/repos/{user}/ml-starter/readme").respond(
         text="# ml-starter\nTyped Python functions with pandas transformations. Tested with pytest. "
              "A FastAPI endpoint serves predictions from a Docker container.")
+
+
+SERVE_PY = '''"""Serve the pandas model over HTTP."""
+from fastapi import FastAPI
+import pandas as pd
+
+app = FastAPI()
+
+
+@app.post("/predict")
+def predict(rows: list[dict]) -> list[float]:
+    frame = pd.DataFrame(rows)
+    return model.predict(frame).tolist()
+'''
+
+
+def mock_github_code(respx_mock, user: str = "aisyah-dev") -> None:
+    """ml-starter's file tree and raw files, for a deep scan on top of mock_github()."""
+    respx_mock.get(f"https://api.github.com/repos/{user}/ml-starter/git/trees/main?recursive=1").respond(json={"tree": [
+        {"type": "blob", "path": "app/serve.py", "size": len(SERVE_PY)},
+        {"type": "blob", "path": "Dockerfile", "size": 80},
+        {"type": "blob", "path": "node_modules/left-pad/index.js", "size": 500},
+        {"type": "blob", "path": "app/__init__.py", "size": 0},
+        {"type": "tree", "path": "app"},
+    ]})
+    raw = f"https://raw.githubusercontent.com/{user}/ml-starter/main"
+    respx_mock.get(f"{raw}/app/serve.py").respond(text=SERVE_PY)
+    respx_mock.get(f"{raw}/Dockerfile").respond(text="FROM python:3.12-slim\nRUN pip install fastapi pandas\n")

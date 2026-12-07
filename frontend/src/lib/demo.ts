@@ -1,7 +1,7 @@
 // The demo's data and logic, ported from the old prototype (data.js + the non-DOM parts of app.js). Everything runs in the
 // browser on src/data/demo.json, which you edit directly.
 import raw from "@/data/demo.json"
-import type { Community, EventItem, Institution, Job, Niche, Resource, Tier } from "@/lib/api"
+import type { AssessmentResult, Community, EventItem, Institution, Job, Niche, Resource, Tier } from "@/lib/api"
 
 // ---- Types (the shape of src/data/demo.json) ---------------------------------------------------------------------
 
@@ -284,6 +284,23 @@ export function buildSampleResult({ profiles, job, resume, projects = null }: Pi
     jobs: template.jobs.map((item) => ({ ...item, url: "", via: "Sample listing" })),
   }
   return { result, warnings }
+}
+
+/** The backend's result (POST /api/analyze) in the shape Analyze renders. The backend has no competitions and no
+    acceptance criteria, so a project's steps become its journey's criteria (checked like the sample's static checks). */
+export function fromLiveResult(live: AssessmentResult): DemoResult {
+  return {
+    ...live,
+    skills: live.skills.map((skill) => ({ ...skill, next_steps: skill.next_steps || [] })),
+    projects: live.projects.map((project) => ({
+      ...project,
+      proof: project.proof || "",
+      impact: {},
+      diff: "",
+      criteria: project.steps.map((text): Criterion => ({ text, check: "static" })),
+    })),
+    competitions: [],
+  }
 }
 
 // ---- Evidence --------------------------------------------------------------------------------------------------

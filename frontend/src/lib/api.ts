@@ -141,6 +141,18 @@ export interface StaticData {
   rewards: Reward[]
 }
 
+/** One of your public GitHub repos (GET /api/github/repos), for the deep-scan picker. */
+export interface GitHubRepo {
+  name: string
+  description: string
+  language: string
+  stars: number
+  fork: boolean
+  pushed_at: string
+  topics: string[]
+  url: string
+}
+
 /** A live posting behind the Explore map (GET /api/market): a Posting plus where it was placed. */
 export interface MarketPosting extends Omit<Job, "tier"> {
   key: string
@@ -217,6 +229,9 @@ export const api = {
   getSupply: () => fetch(`${API_BASE}/api/supply`).then((r) => json<SupplyStatus>(r)),
   /** GitHub search is paced (10-30 queries/min), so a refresh runs for minutes; at most one an hour. */
   refreshSupply: () => fetch(`${API_BASE}/api/supply/refresh`, { method: "POST" }).then((r) => json<unknown>(r)),
+  /** Your public GitHub repos; `scan_limit` is the most one deep scan reads code from. */
+  getGitHubRepos: (user: string) =>
+    fetch(`${API_BASE}/api/github/repos?user=${encodeURIComponent(user)}`).then((r) => json<{ repos: GitHubRepo[]; scan_limit: number }>(r)),
   startAnalysis: (form: FormData) =>
     fetch(`${API_BASE}/api/analyze`, { method: "POST", body: form }).then((r) => json<{ id: string }>(r)),
   async pollAnalysis(id: string, onProgress: (status: AnalysisStatus) => void): Promise<AnalysisStatus> {

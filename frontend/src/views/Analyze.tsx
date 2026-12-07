@@ -1,13 +1,13 @@
 // Analyze (the old prototype's #analyze): a dock of saved sessions beside the scan form. You pick linked accounts to scan, add
 // a target job, rank your past work against it and choose what to deep-scan. The result is a gap analysis, a
 // gap-closing plan (journeys you can start and check in on) and opportunities. Everything runs on demo data.
-import { useRef, useState, type FormEvent, type ReactNode } from "react"
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { Check, ChevronDown, ChevronRight, Clock, FileText, Info, Loader2, Plus, Sparkles, TriangleAlert, Upload, X } from "lucide-react"
 
-import type { Tier } from "@/lib/api"
+import { api, type GitHubRepo, type Tier } from "@/lib/api"
 import {
   ANALYSIS_STAGES, CHECK_TYPES, CODE_KINDS, EVIDENCE_KINDS, JOB_TIERS, MOCK, SENIORITY, STRENGTH_LABELS, TIER_LABELS, TIER_WORDS,
-  buildPlan, buildSampleResult, criteriaSummary, dateTime, evidenceStrength, firstSentence, impactOf, initials, linkedProfileUrl, overallOf,
+  buildPlan, buildSampleResult, criteriaSummary, fromLiveResult, dateTime, evidenceStrength, firstSentence, impactOf, initials, linkedProfileUrl, overallOf,
   readJobRequirements, scoreProject, staticCells, suitability, timeAgo,
   type Criterion, type DemoEvidence, type DemoResult, type JobAnalysis, type LinkedProject, type PlanItem, type DemoPlatform,
 } from "@/lib/demo"
@@ -48,26 +48,33 @@ const SECRET_SAFETY =
   "Kept in this tab's memory only: never saved to your account or this browser, never shown to the AI model or written to a log, and gone when you reload or log out. Only the sandbox receives it, as an environment variable, and the sandbox is destroyed after the run. Use a read-only token with the least access you can."
 
 type Ranked = { platform: DemoPlatform; item: LinkedProject; key: string; score: number; covers: string[]; related: string[] }
-type Shown = { result: DemoResult; warnings: string[] }
+type Shown = { result: DemoResult; warnings: string[]; live: boolean }
 type Detail = { kind: "plan"; key: string } | { kind: "journey"; id: string }
 
 const linkedPlatforms = (session: Account | null) => (session ? MOCK.platforms.filter((platform) => session.linked[platform.name]) : [])
 
-/** Your past work on the included accounts, ranked by how well it fits the target jobs. */
-function rankWork(analysis: JobAnalysis, platforms: DemoPlatform[]): Ranked[] {
+/** Your past work on the included accounts, ranked by how well it fits the target jobs. `work` is the sample's
+    repos, or (Live API) your real GitHub repos. */
+function rankWork(analysis: JobAnalysis, platforms: DemoPlatform[], work: Record<string, LinkedProject[]>): Ranked[] {
   return platforms
-    .filter((platform) => MOCK.linked_projects[platform.name])
-    .flatMap((platform) => MOCK.linked_projects[platform.name].map((item) => ({ platform, item, key: `${platform.name}:${item.name}`, ...scoreProject(analysis, platform.name, item) })))
+    .filter((platform) => work[platform.name])
+    .flatMap((platform) => work[platform.name].map((item) => ({ platform, item, key: `${platform.name}:${item.name}`, ...scoreProject(analysis, platform.name, item) })))
     .sort((a, b) => b.score - a.score || Number(b.item.pinned) - Number(a.item.pinned) || b.item.stars - a.item.stars)
 }
 /** The work ticked for you: everything that fits (no forks), or your pinned work when nothing does. */
 function seedPicks(ranked: Ranked[]) {
   const eligible = ranked.filter((entry) => !entry.item.fork)
   const matching = eligible.filter((entry) => entry.score >= 15)
-  return new Set((matching.length ? matching : eligible.filter((entry) => entry.item.pinned)).map((entry) => entry.key))
+  const pinned = eligible.filter((entry) => entry.item.pinned)
+  // real repos have no pinned flag: fall back to your three best-ranked ones
+  return new Set((matching.length ? matching : pinned.length ? pinned : eligible.slice(0, 3)).map((entry) => entry.key))
 }
+const toLinkedProject = (repo: GitHubRepo): LinkedProject => ({ name: repo.name, description: repo.description, language: repo.language, stars: repo.stars, pinned: false, fork: repo.fork })
+type RepoList = { handle: string; repos: LinkedProject[]; limit: number } | { handle: string; error: string }
 
-export function Analyze() {
+// live: the Live API switch is on and the backend answered, so your own analyses run on the backend (Try an example
+// always uses the sample, since its accounts aren't real).
+export function Analyze({ live = false }: { live?: boolean }) {
   const store = useStore()
   const { session } = store
   const activeId = store.activeSessionId
@@ -83,12 +90,16 @@ export function Analyze() {
   const [notice, setNotice] = useState("")
   const [running, setRunning] = useState(false)
   const [stage, setStage] = useState(0)
+  // the stages the progress card lists: the sample's, or the backend's once a live run reports them
+  const [stages, setStages] = useState<[string, string][]>(ANALYSIS_STAGES)
   const [shown, setShown] = useState<Shown | null>(null)
   const [location, setLocation] = useState("all")
   const [detail, setDetail] = useState<Detail | null>(null)
   const [dockOpen, setDockOpen] = useState(false)
   // bumped to remount (and so clear) the resume file input
   const [fileKey, setFileKey] = useState(0)
+  // your real GitHub repos for the picker (Live API), fetched once per handle
+  const [repoList, setRepoList] = useState<RepoList | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const resultsRef = useRef<HTMLDivElement>(null)
   const pickerRef = useRef<HTMLDivElement>(null)
@@ -98,8 +109,33 @@ export function Analyze() {
   const profileLines = included.map((platform) => linkedProfileUrl(platform, session!.linked[platform.name].handle))
   const hasPractical = included.some((platform) => platform.practical)
   const stale = !analysis || analysis.text !== job.trim()
-  const ranked = analysis && !stale ? rankWork(analysis, included) : []
+  // Live API (and not the example): the picker lists your real GitHub repos, and the ones you tick are deep-scanned
+  const liveWork = live && !exampleMode
+  const githubHandle = liveWork && session?.linked.GitHub && !excluded.has("GitHub") ? session.linked.GitHub.handle : null
+  const repos = repoList && repoList.handle === githubHandle ? repoList : null
+  const work: Record<string, LinkedProject[]> = !liveWork ? MOCK.linked_projects : repos && "repos" in repos ? { GitHub: repos.repos } : {}
+  const workKey = !liveWork ? "sample" : `live:${githubHandle}:${repos ? "ready" : "loading"}`
+  const ranked = analysis && !stale ? rankWork(analysis, included, work) : []
   const pickerVisible = ranked.length > 0
+  // Tick the work that fits, once per job text and list of work (the real list can arrive after the job is read);
+  // your own ticks are kept after that. Set while rendering, React's pattern for adjusting state to a change.
+  const seedKey = `${job.trim()}\n${workKey}`
+  if (pickerVisible && seededFor !== seedKey) {
+    setPicked(seedPicks(ranked))
+    setSeededFor(seedKey)
+  }
+
+  useEffect(() => {
+    if (!githubHandle) return
+    let current = true
+    api.getGitHubRepos(githubHandle).then(
+      (body) => current && setRepoList({ handle: githubHandle, repos: body.repos.map(toLinkedProject), limit: body.scan_limit }),
+      (err: unknown) => current && setRepoList({ handle: githubHandle, error: err instanceof Error ? err.message : String(err) }),
+    )
+    return () => {
+      current = false
+    }
+  }, [githubHandle])
   // Forks are hard-flagged: they can't be deep-scanned as your work.
   const pickedKeys = ranked.filter((entry) => !entry.item.fork && picked.has(entry.key)).map((entry) => entry.key)
 
@@ -130,8 +166,8 @@ export function Analyze() {
     setLocation(item.location || "all")
     setAnalysis(readJobRequirements(item.job.trim(), [...scanned] as string[]))
     setPicked(new Set(item.projects))
-    setSeededFor(item.job.trim())
-    setShown({ result: item.result, warnings: item.warnings })
+    setSeededFor(`${item.job.trim()}\n${workKey}`)
+    setShown({ result: item.result, warnings: item.warnings, live: Boolean(item.live) })
     setDockOpen(false)
   }
   // Another page (or the dock) asked to open a saved analysis: load it while rendering, then clear the request.
@@ -145,32 +181,50 @@ export function Analyze() {
   const activeItem = session?.analyses.find((entry) => entry.id === activeId)
 
   // ---- job → requirements → ranked work ----
-  function readJobs(text = job.trim(), from = included) {
+  function readJobs(text = job.trim(), from = included, list = work, key = workKey) {
     if (!text) return null
     const next = readJobRequirements(text, from.map((platform) => platform.name))
     setAnalysis(next)
+    const ranking = rankWork(next, from, list)
     let picks = picked
     // Tick the work that fits, once per set of jobs; your own ticks are kept after that.
-    if (seededFor !== text) {
-      picks = seedPicks(rankWork(next, from))
+    if (seededFor !== `${text}\n${key}`) {
+      picks = seedPicks(ranking)
       setPicked(picks)
-      setSeededFor(text)
+      setSeededFor(`${text}\n${key}`)
     }
-    return { analysis: next, picks: rankWork(next, from).filter((entry) => !entry.item.fork && picks.has(entry.key)).map((entry) => entry.key), visible: rankWork(next, from).length > 0 }
+    return { analysis: next, picks: ranking.filter((entry) => !entry.item.fork && picks.has(entry.key)).map((entry) => entry.key), visible: ranking.length > 0 }
   }
 
   // ---- run ----
-  async function run(input: { profiles: string; job: string; resume: File | null; projects: string[] | null; example: boolean }) {
+  async function run(input: { profiles: string; job: string; resume: File | null; projects: string[] | null; example: boolean; repos?: string[] }) {
     if (running) return
     setRunning(true)
     setError("")
     setNotice("")
     setShown(null)
-    for (let index = 0; index < ANALYSIS_STAGES.length; index++) {
-      setStage(index)
-      await new Promise((resolve) => setTimeout(resolve, 350 + Math.random() * 300))
+    setStage(0)
+    const useLive = live && !input.example
+    let outcome: { result: DemoResult; warnings: string[] }
+    if (useLive) {
+      try {
+        outcome = await runLive(input)
+      } catch (err) {
+        const reason = (err instanceof Error ? err.message : String(err)).replace(/\.?\s*$/, ".")
+        setError(`The live analysis didn't finish: ${reason} Try again, or turn off Live API to see the sample.`)
+        setRunning(false)
+        setStages(ANALYSIS_STAGES)
+        return false
+      }
+    } else {
+      setStages(ANALYSIS_STAGES)
+      for (let index = 0; index < ANALYSIS_STAGES.length; index++) {
+        setStage(index)
+        await new Promise((resolve) => setTimeout(resolve, 350 + Math.random() * 300))
+      }
+      outcome = buildSampleResult(input)
     }
-    const { result, warnings } = buildSampleResult(input)
+    const { result, warnings } = outcome
     const { session: current, activeSessionId } = getState()
     if (current) {
       const now = new Date().toISOString()
@@ -180,13 +234,34 @@ export function Analyze() {
           item = { id: nextSessionId(), name: result.title, created: now } as SavedAnalysis
           current.analyses.push(item)
         }
-        Object.assign(item, { updated: now, profiles: input.profiles, job: input.job, location, projects: input.projects || [], resumeName: input.resume?.name || "", result, warnings, example: input.example })
+        Object.assign(item, { updated: now, profiles: input.profiles, job: input.job, location, projects: input.projects || [], resumeName: input.resume?.name || "", result, warnings, example: input.example, live: useLive })
         s.activeSessionId = item.id
       })
     }
-    setShown({ result, warnings })
+    setShown({ result, warnings, live: useLive })
     setRunning(false)
     setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
+    return true
+  }
+
+  // The backend reads every linked account you included, deep-scans the GitHub repos you ticked (their code too),
+  // and reads the target job, your resume and the location, then reports its own stages while it works.
+  async function runLive(input: { profiles: string; job: string; resume: File | null; repos?: string[] }) {
+    const form = new FormData()
+    form.set("profiles", input.profiles)
+    if (input.repos?.length) form.set("repos", input.repos.join("\n"))
+    form.set("job", input.job.trim())
+    form.set("location", location)
+    if (input.resume) form.set("resume", input.resume)
+    const { id } = await api.startAnalysis(form)
+    const status = await api.pollAnalysis(id, (progress) => {
+      if (!progress.stages.length) return
+      setStages(progress.stages.map((item) => [item.key, item.label]))
+      const current = progress.stages.findIndex((item) => item.state !== "done")
+      setStage(current === -1 ? progress.stages.length : current)
+    })
+    if (!status.result) throw new Error("The backend finished without a result.")
+    return { result: fromLiveResult(status.result), warnings: status.warnings }
   }
 
   function submit(event: FormEvent) {
@@ -198,6 +273,7 @@ export function Analyze() {
     if (!profileLines.length) return setError(platforms.length ? "Include at least one linked account." : "Link an account in your profile first.")
     if (!hasPractical) return setError("Include an account that shows practical work (GitHub, GitLab, Kaggle, CTFtime or itch.io) so the deep scan has evidence to verify.")
     if (!job.trim()) return setError("Add at least one target job: a posting link, its description, or the role you want.")
+    if (liveWork && githubHandle && !repos) return setNotice("Your GitHub repos are still loading. Press Deep scan for gaps again in a moment.")
     let projects: string[] | null = pickerVisible ? pickedKeys : null
     if (stale) {
       // Show the ranked work first, so you choose what gets deep-scanned.
@@ -207,9 +283,13 @@ export function Analyze() {
       projects = null
     }
     if (projects && !projects.length) return setError("Pick at least one piece of work to deep-scan.")
+    // Live: the GitHub repos you ticked are the ones the backend deep-scans
+    const scanRepos = liveWork ? (projects || []).filter((key) => key.startsWith("GitHub:")).map((key) => key.slice("GitHub:".length)) : []
+    if (repos && "limit" in repos && scanRepos.length > repos.limit) return setError(`Pick at most ${repos.limit} repos to deep-scan.`)
     const secrets = [...(secretVault.get("scan")?.keys() ?? [])]
-    void run({ profiles: profileLines.join("\n"), job, resume, projects, example: exampleMode }).then(() => {
-      if (secrets.length) toast(`Deep scan used ${secrets.join(", ")} in its sandbox. Nothing was saved.`)
+    void run({ profiles: profileLines.join("\n"), job, resume, projects, example: exampleMode, repos: scanRepos }).then((ok) => {
+      // the live backend doesn't take secrets: only the sample's simulated sandbox "uses" them
+      if (ok && secrets.length && !(live && !exampleMode)) toast(`Deep scan used ${secrets.join(", ")} in its sandbox. Nothing was saved.`)
     })
   }
 
@@ -224,7 +304,7 @@ export function Analyze() {
     const text = MOCK.sample.job.trim()
     setJob(MOCK.sample.job)
     const from = linkedPlatforms(account)
-    const read = readJobs(text, from)
+    const read = readJobs(text, from, MOCK.linked_projects, "sample")
     void run({ profiles: from.map((platform) => linkedProfileUrl(platform, account.linked[platform.name].handle)).join("\n"), job: MOCK.sample.job, resume: null, projects: read?.visible ? read.picks : null, example: true })
   }
 
@@ -440,7 +520,17 @@ export function Analyze() {
                       </ol>
                     </div>
                   )}
-                  {analysis && !stale && !pickerVisible && profileLines.length > 0 && (
+                  {liveWork && githubHandle && !repos && <p className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="size-3.5 animate-spin" />Loading your GitHub repos…</p>}
+                  {repos && "error" in repos && (
+                    <p className="text-xs text-rose-600 dark:text-rose-400">Couldn't load your GitHub repos for the deep scan: {repos.error}</p>
+                  )}
+                  {liveWork && !githubHandle && profileLines.length > 0 && (
+                    <p className="text-xs text-muted-foreground">The live deep scan reads code from GitHub repos. Link and include GitHub to pick which ones; your other accounts are still read.</p>
+                  )}
+                  {pickerVisible && liveWork && repos && "limit" in repos && (
+                    <p className="text-xs text-muted-foreground">The deep scan reads key source and config files from up to {repos.limit} repos you tick, plus their READMEs and languages.</p>
+                  )}
+                  {analysis && !stale && !pickerVisible && !liveWork && profileLines.length > 0 && (
                     <p className="text-xs text-muted-foreground">Bind a platform that shows your work — GitHub, GitLab, Kaggle, CTFtime or itch.io — and your past work will be ranked here for a deep scan.</p>
                   )}
 
@@ -469,7 +559,7 @@ export function Analyze() {
             </Card>
           </BlurFade>
 
-          {running && <Progressing stage={stage} />}
+          {running && <Progressing stage={stage} stages={stages} />}
           <div ref={resultsRef} className="scroll-mt-24">
             {shown && !running && (
               <Results
@@ -715,8 +805,8 @@ function PickRow({ entry, checked, disabled, onChange }: { entry: Ranked; handle
   )
 }
 
-function Progressing({ stage }: { stage: number }) {
-  const done = Math.min(stage, ANALYSIS_STAGES.length)
+function Progressing({ stage, stages }: { stage: number; stages: [string, string][] }) {
+  const done = Math.min(stage, stages.length)
   return (
     <BlurFade inView>
       <Card role="status">
@@ -724,13 +814,13 @@ function Progressing({ stage }: { stage: number }) {
           <div className="flex items-center justify-between gap-4">
             <p className="flex items-center gap-2 font-medium">
               <Loader2 className="size-4 animate-spin text-cyan-700 dark:text-[#58a6ff]" />
-              {ANALYSIS_STAGES[stage]?.[1] || "Finishing up…"}
+              {stages[stage]?.[1] || "Finishing up…"}
             </p>
-            <span className="text-sm text-muted-foreground tabular-nums">{done}/{ANALYSIS_STAGES.length}</span>
+            <span className="text-sm text-muted-foreground tabular-nums">{done}/{stages.length}</span>
           </div>
-          <Progress value={Math.max(4, (done / ANALYSIS_STAGES.length) * 100)} />
+          <Progress value={Math.max(4, (done / stages.length) * 100)} />
           <ol className="grid gap-1.5 text-sm sm:grid-cols-2">
-            {ANALYSIS_STAGES.map(([key, label], index) => (
+            {stages.map(([key, label], index) => (
               <li key={key} className={cn("flex items-center gap-2", index < stage && "text-muted-foreground", index > stage && "text-muted-foreground/50", index === stage && "font-medium")}>
                 {index < stage ? <Check className="size-4 text-emerald-600 dark:text-emerald-400" /> : index === stage ? <Loader2 className="size-4 animate-spin text-cyan-700 dark:text-[#58a6ff]" /> : <span className="size-4 rounded-full border border-dashed" />}
                 {label}
@@ -778,7 +868,10 @@ function Results({ shown, session, journeys, location, onLocation, onDetail }: {
           <div className="grid grid-cols-1 items-center gap-5 p-4 sm:grid-cols-[auto_1fr_auto] sm:gap-6 sm:p-6">
             <TierRing tier={overall} />
             <div>
-              <Badge variant="secondary" className="mb-2">{level.label}</Badge>
+              <div className="mb-2 flex flex-wrap gap-1.5">
+                <Badge variant="secondary">{level.label}</Badge>
+                <Badge variant="outline">{shown.live ? "Live analysis" : "Sample result"}</Badge>
+              </div>
               <h2 className="text-2xl font-semibold tracking-tight">{result.title}</h2>
               <p className="mt-1 text-sm text-muted-foreground">{raised ? `${raised} requirement${raised === 1 ? "" : "s"} raised by passed journeys.` : level.note}</p>
             </div>

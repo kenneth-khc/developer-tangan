@@ -30,6 +30,7 @@ from app.jobs.niche import classify_niche
 from app.jobs.serpapi import clean_description, search_jobs
 from app.llm.client import LLM, LLMUnavailable
 from app.models import Profile, SourceProfile
+from app.parsers import ParserError
 from app.parsers.kaggle import credentials as kaggle_credentials
 from app.pipeline import prompts
 from app.pipeline.documents import dedupe_documents, profile_documents
@@ -81,6 +82,8 @@ class AnalysisInput:
     location: str = "all"
     resume: tuple[str, bytes] | None = None  # (filename, data)
     source: str = "live"  # jobs: "live" (SerpAPI) or "demo" (seeded postings)
+    # GitHub repos you picked for a deep scan: only these are read, including their source and config files
+    repos: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -640,6 +643,11 @@ class Pipeline:
             handles.pop("kaggle")
             state.warnings.append("Skipped Kaggle: this server has no Kaggle API credentials.")
         resume = (inp.resume[1], inp.resume[0]) if inp.resume else None
+        # A deep scan reads your GitHub profile separately: limited to the repos you picked, plus their code.
+        github = handles.pop("github", None) if inp.repos else None
+        had_github = "github" in handles or github is not None
+        if inp.repos and github is None:
+            state.warnings.append("The deep scan needs your GitHub profile link, so the repos you picked weren't read.")
 
         ctx = self._ctx()
         parts: list[SourceProfile] = []
@@ -674,11 +682,29 @@ class Pipeline:
             docs.append(doc)
             parts.append(profile)
 
-        await asyncio.gather(parsed(), *(leetcode(u) for u in routed.leetcode), *(page(u) for u in routed.pages))
+        async def deep_scan() -> None:
+            if github is None:
+                return
+            gh = self.services.github
+            try:
+                part, (code, warnings) = await asyncio.gather(
+                    gh.parse(github, only=frozenset(name.lower() for name in inp.repos)),
+                    gh.read_code(github, inp.repos),
+                )
+            except ParserError as exc:
+                state.warnings.append(f"Couldn't read GitHub: {exc}")
+                return
+            parts.append(part)
+            state.warnings.extend(part.warnings)
+            state.warnings.extend(warnings)
+            docs.extend(Document(**{**doc, "text": clip(doc["text"])}) for doc in code)
+
+        await asyncio.gather(parsed(), deep_scan(), *(leetcode(u) for u in routed.leetcode),
+                             *(page(u) for u in routed.pages))
 
         # Repos your resume links to are evidence even when you didn't paste your GitHub profile.
         resume_text = "\n".join(line for p in parts for lines in p.raw_sections.values() for line in lines)
-        if "github" not in handles and (linked := linked_github_repos(resume_text, exclude=[])):
+        if not had_github and (linked := linked_github_repos(resume_text, exclude=[])):
             owner = linked[0].split("/")[3]
             try:
                 parts.append(await self.services.github.parse(owner))
