@@ -1,6 +1,6 @@
 // The DeveloperTangan demo: the old vanilla prototype's layout and flow rebuilt with shadcn/ui + Magic UI, running entirely on dummy
-// data bundled with the app (src/data/demo.json). The Live API toggle only affects the
-// Explore map; everything else is demo data.
+// data bundled with the app (src/data/demo.json). The Live API toggle switches the Explore map to live demand and
+// supply, and runs your own Analyze sessions on the backend; everything else is demo data.
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Menu, Moon, Sparkles, Sun } from "lucide-react"
 
@@ -146,7 +146,7 @@ export default function App() {
       await api.getStatic()
       setReachable(true)
       setApiMode("live")
-      toast("Live API on. The Explore map now shows live demand.")
+      toast("Live API on. Analyze runs on the backend, and the Explore map shows live demand.")
     } catch {
       setReachable(false)
       toast("The backend isn't reachable, so the app stays on sample data.")
@@ -167,7 +167,7 @@ export default function App() {
         {route === "home" && <Home theme={theme} />}
         {hero && <Hero key={route} theme={theme} pattern {...hero} />}
         <Suspense fallback={<div className="min-h-[50svh]" aria-busy />}>
-          {route === "analyze" && <Analyze />}
+          {route === "analyze" && <Analyze live={live} />}
           {/* Explore stays mounted after your first visit, so its map isn't rebuilt every time */}
           {exploreSeen && (
             <div hidden={route !== "explore"}>

@@ -20,6 +20,8 @@ export interface SavedAnalysis {
   result: DemoResult
   warnings: string[]
   example: boolean
+  /** run by the backend (Live API), not the bundled sample */
+  live?: boolean
 }
 export interface CheckIn {
   at: string

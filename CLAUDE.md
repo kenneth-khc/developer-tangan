@@ -39,14 +39,19 @@ render.yaml   Render Blueprint: backend as `developer-tangan-api`, frontend/ as 
 A working demo of the site. It began as a port of a vanilla-JS prototype (removed; it's in git history before the
 rename) and is now the only frontend. Paths below are relative to `frontend/`.
 
-- **Dummy data only.** Every page runs on data bundled with the app; new features use it too, not the backend.
+- **Dummy data by default.** Every page runs on data bundled with the app; new features use it too. Only the Live
+  API switch (below) brings in the backend.
   - `src/data/demo.json` is the sample data; edit it directly.
   - `src/lib/demo.ts` holds the types and the ported logic: sample analysis, job reading, ranking past work,
     the gap-closing plan and evidence strength. `src/lib/journeys.ts` holds journeys and simulated check-ins.
   - `src/lib/store.ts` holds in-memory state: accounts, the signed-in session, saved analyses, journeys, points,
     tickets and the event feed. A reload starts over.
-- **Live API** (top bar) is off by default and only drives the Explore map: on, the map shows live supply and
-  demand from `/api/supply` and `/api/market`. Everything else always uses demo data.
+- **Live API** (top bar) is off by default. On, the Explore map shows live supply and demand (`/api/supply`,
+  `/api/market`), and your own Analyze runs go to `/api/analyze`: the picker lists your real GitHub repos
+  (`/api/github/repos`), and the ones you tick are deep-scanned, code included. `fromLiveResult` in `src/lib/demo.ts`
+  adapts the result; projects' steps become journey criteria, and there are no competitions). Try an example always uses the
+  sample, and so does everything else. Each live analysis spends up to one SerpAPI search on jobs (cached per title and
+  location) unless the backend runs with `DATA_SOURCE=demo`.
 - **Pages** (hash routes in `src/App.tsx`): `#home`, `#analyze`, `#explore`, `#community`, `#contribute`,
   `#rewards`, `#login`, `#profile`. Contribute, Rewards and Profile need a login (`PROTECTED_ROUTES`), and
   Contribute and Rewards only appear in the top bar once you're signed in. Every page but Home is lazy-loaded.
@@ -60,7 +65,7 @@ rename) and is now the only frontend. Paths below are relative to `frontend/`.
 cd frontend && npm install && npm run dev          # → http://localhost:5173
 npx tsc -b && npx oxlint src && npm run build      # check before committing
 
-# the backend (optional: only Explore's Live API uses it). Vite proxies /api to :8000
+# the backend (optional: only the Live API switch uses it). Vite proxies /api to :8000
 cd backend && source .venv/bin/activate            # or: uv venv && uv pip install -r pyproject.toml --group dev
 cp .env.example .env                               # optional keys: GROQ_API_KEY, SERPAPI_KEY, GITHUB_TOKEN, ...
 uvicorn app.main:app --reload                      # → http://127.0.0.1:8000 (/docs, /api/health)

@@ -26,9 +26,11 @@ cd frontend && npm install && npm run dev      # → http://localhost:5173
   Contribute, Rewards and Profile need you to log in; you return to them afterwards.
 - **Demo account**: "Use the demo account" on the login page (Aisyah Rahman) comes with linked accounts, two saved
   analyses and a journey in progress.
-- **Live API** in the top bar is off by default and only affects the Explore map: on, it shows live supply and demand
-  from the backend (`GET /api/supply`, `GET /api/market`; market refreshes cost SerpAPI searches). Everything else
-  always uses demo data. Locally, Vite proxies `/api` to `localhost:8000`
+- **Live API** in the top bar is off by default. On, the Explore map shows live supply and demand from the backend
+  (`GET /api/supply`, `GET /api/market`; market refreshes cost SerpAPI searches), and your own Analyze runs go to
+  `POST /api/analyze` with the backend's real progress stages. Its picker then lists your real GitHub repos
+  (`GET /api/github/repos`), and the ones you tick are deep-scanned, source and config files included. Try an example and everything else always use demo
+  data. Locally, Vite proxies `/api` to `localhost:8000`
   (`cd backend && .venv/bin/uvicorn app.main:app --reload`, see `backend/README.md`).
 - **Render deployment:** the root `render.yaml` builds this directory as the `developer-tangan` static site and
   runs the FastAPI service from `backend/` as `developer-tangan-api`. It sets `VITE_API_BASE` and `CORS_ORIGINS`
