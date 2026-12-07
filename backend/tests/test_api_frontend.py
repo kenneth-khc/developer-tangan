@@ -213,3 +213,20 @@ def test_seeded_demo_jobs_cover_a_niche(db):
     assert ml and all(set(p) >= {"title", "company", "location", "description", "url"} for p in ml)
     assert demo_postings(db, "Game development")  # no seeded postings for it: all of them
 
+
+
+def test_github_repos_for_the_deep_scan_picker(client, respx_mock):
+    mock_github(respx_mock)
+    body = client.get("/api/github/repos", params={"user": "https://github.com/aisyah-dev"}).json()
+    assert [(r["name"], r["fork"], r["language"]) for r in body["repos"]] == [("ml-starter", False, "Python"),
+                                                                              ("forked", True, "")]
+    assert body["scan_limit"] == 6
+    respx_mock.get("https://api.github.com/users/nobody-here").respond(404)
+    missing = client.get("/api/github/repos", params={"user": "nobody-here"})
+    assert missing.status_code == 404 and missing.json()["detail"] == "GitHub user not found"
+
+
+def test_analyze_rejects_too_many_picked_repos(client):
+    response = client.post("/api/analyze", data={"profiles": "https://github.com/aisyah-dev", "job": "ML engineer",
+                                                 "repos": "\n".join(f"repo-{i}" for i in range(31))})
+    assert response.status_code == 422 and "at most 30" in response.json()["detail"]

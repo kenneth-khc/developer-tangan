@@ -61,7 +61,8 @@ tests/              conftest.py: canned HTTP router, FakeLLM, mock_github(respx_
 |---|---|---|
 | `GET /api/health` | | `{status, llm: {configured, providers: {understand, assess, projects, rank_jobs: [labels]}, config_problems}, data_source, serpapi_configured, kaggle_configured, github_token_configured}` |
 | `GET /api/static` | | seed lists (`platforms, states, niches, events, communities, institutions, rewards, sample, ...`) + `retired_platforms` |
-| `POST /api/analyze` | multipart: `profiles` (newline-separated links, max 12), `job` (text, a URL or just a role), `location` (a state, `all` or `Online`), `resume` (PDF/DOCX/TXT, ≤ 5 MB), optional `source` (`demo`\|`live`) | `202 {id}` |
+| `POST /api/analyze` | multipart: `profiles` (newline-separated links, max 12), `job` (text, a URL or just a role), `location` (a state, `all` or `Online`), `resume` (PDF/DOCX/TXT, ≤ 5 MB), optional `source` (`demo`\|`live`), optional `repos` (newline-separated GitHub repo names to deep-scan, max 30) | `202 {id}` |
+| `GET /api/github/repos?user=` | | your public repos for the deep-scan picker: `{repos: [{name, description, language, stars, fork, pushed_at, topics, url}], scan_limit}`; 404 unknown user, 429 rate limit |
 | `GET /api/analyze/{id}` | | `{id, status: queued\|running\|done\|error, stage, stage_label, stages[{key,label,state: pending\|running\|done}], warnings[], error, result}` |
 | `POST /api/auth/signup` | JSON `{email, password, name?}` (password 8–128 chars) | `201 {token, user: {id, email, name}}`; 409 email taken |
 | `POST /api/auth/login` | JSON `{email, password}` | `{token, user}`; 401 wrong email or password (one message for both); 429 after 5 failures for an email in 15 min |
@@ -118,7 +119,7 @@ tests/              conftest.py: canned HTTP router, FakeLLM, mock_github(respx_
    - **Claims vs proof:** `cap_claims` keeps a skill shown only by your own description at tier 2.
      - **Claims** (`CLAIM_KINDS`): `repo` (README), `resume`, `profile`, `page` (your site).
      - **Proof:** `repo-stats` (measured languages, stars, topics), `notebook`, `model`, `dataset`, `space`, `answer`, `stats` (Codeforces, LeetCode, CTFtime), `credential` (Credly), `project-page` (Devpost, itch.io).
-     - **Difference from the old backend:** it read source code (`code`/`config` docs). This one doesn't, so measured repo facts are the proof.
+     - **Deep scan:** with `repos`, the GitHub profile is limited to those repos, and `GitHubParser.read_code` adds `code`/`config` documents (proof): per repo, one API call for the file tree, then up to `CODE_FILES` source and `CONFIG_FILES` config files from raw.githubusercontent.com (no API quota), chosen by `pick_files` (no vendored dirs, forks, minified or oversized files; tests last). At most `SCAN_REPOS` repos. Without `repos`, no source code is read: measured repo facts are the proof.
 5. **projects.** 3 ideas at `PROJECTS_TEMPERATURE`, each in a different problem area. Duplicates of your repos are dropped, and tags are snapped to skill names.
 6. **resources.** No LLM: BM25 over the seeded catalog, ranked against your gap skills.
 7. **jobs.** Live or demo postings (below), BM25-ranked against your strong skills, then LLM readiness tiers for the top 5. `cap_job_tier` and `required_years` override the LLM.

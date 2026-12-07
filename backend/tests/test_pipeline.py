@@ -442,3 +442,29 @@ async def test_self_rejecting_citation_leaves_a_gap(monkeypatch):
     [skill] = await pipeline._assess_batch(job, [(requirement, [chunk])])
     assert skill.tier == 1 and skill.evidence == [] and skill.coverage == "No matching evidence"
     assert skill.next_steps  # still says what to build
+
+
+async def test_deep_scan_indexes_the_picked_repos_code(respx_mock, db, settings, fake_llm):
+    from conftest import mock_github_code
+    mock_github(respx_mock)
+    mock_github_code(respx_mock)
+    row = await run(
+        db, settings, fake_llm,
+        AnalysisInput(profiles=["https://github.com/aisyah-dev"], job="Junior ML Engineer. Python, FastAPI, Docker.",
+                      source="demo", repos=["ml-starter", "forked"]),
+    )
+    assert row["status"] == "done", row["error"]
+    chunks = db.get_chunks("a1")
+    assert {("code", "ml-starter/app/serve.py"), ("config", "ml-starter/Dockerfile")} <= {(c["kind"], c["title"]) for c in chunks}
+    assert not any("node_modules" in c["title"] for c in chunks)
+    assert any("forks aren't your own work" in w for w in row["warnings"])
+
+
+async def test_deep_scan_without_a_github_link_is_a_warning(respx_mock, db, settings, fake_llm):
+    row = await run(
+        db, settings, fake_llm,
+        AnalysisInput(profiles=[], job="Junior ML Engineer", source="demo", repos=["ml-starter"],
+                      resume=("cv.txt", b"Built a pandas data pipeline and a FastAPI prediction service.")),
+    )
+    assert row["status"] == "done", row["error"]
+    assert any("needs your GitHub profile link" in w for w in row["warnings"])

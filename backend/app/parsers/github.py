@@ -2,6 +2,9 @@
 
 Without a token GitHub allows 60 requests/hour per IP; set GITHUB_TOKEN to get 5,000.
 One analysis costs about 2 + DETAIL_REPOS + README_REPOS requests.
+
+A deep scan (`read_code`) of the repos you pick adds one API request per repo (its file tree); the files themselves
+come from raw.githubusercontent.com, which doesn't count against the API's rate limit.
 """
 
 import asyncio
@@ -9,6 +12,8 @@ import os
 import re
 import time
 from datetime import datetime, timezone
+from pathlib import PurePosixPath
+from urllib.parse import quote
 
 import httpx
 
@@ -20,6 +25,29 @@ from app.skills import canonical, extract_skills
 API = "https://api.github.com"
 DETAIL_REPOS = 10  # repos whose full language breakdown we fetch
 README_REPOS = 5  # repos whose README we read
+SCAN_REPOS = 6  # the most repos one deep scan reads code from
+CODE_FILES = 6  # source files read per scanned repo
+CONFIG_FILES = 4  # config files (manifests, Dockerfiles, CI) read per scanned repo
+MIN_FILE_BYTES = 120  # smaller source files are stubs (__init__.py, re-exports)
+MAX_FILE_BYTES = 60_000  # bigger ones are usually generated or vendored
+RAW = "https://raw.githubusercontent.com"
+CONFIG_NAMES = {
+    "package.json", "pyproject.toml", "requirements.txt", "setup.py", "setup.cfg", "environment.yml", "pipfile",
+    "dockerfile", "docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml", "makefile",
+    "cargo.toml", "go.mod", "pom.xml", "build.gradle", "build.gradle.kts", "tsconfig.json", "vite.config.ts",
+    "next.config.js", "next.config.mjs", "gemfile", "composer.json", "cmakelists.txt", ".gitlab-ci.yml",
+}
+CODE_EXTS = {
+    ".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".go", ".rs", ".java", ".kt", ".scala", ".c", ".h", ".cc", ".cpp",
+    ".hpp", ".cs", ".rb", ".php", ".swift", ".dart", ".sql", ".sh", ".r", ".jl", ".lua", ".vue", ".svelte", ".sol",
+}
+SKIP_DIRS = {
+    "node_modules", "vendor", "dist", "build", "out", "target", ".venv", "venv", "env", "__pycache__", ".next",
+    "coverage", "site-packages", "third_party", "external", "deps", "bower_components", ".git", "migrations",
+    "public", "static", "assets", "fixtures", "examples", "docs",
+}
+KEY_STEMS = {"main", "app", "index", "server", "api", "routes", "router", "views", "models", "model", "cli", "core",
+             "service", "services", "handler", "handlers", "train", "pipeline", "db", "schema", "auth", "lib"}
 CACHE_TTL = 600
 USERNAME_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 PROFILE_URL = re.compile(r"github\.com/([A-Za-z0-9-]+)")
@@ -69,16 +97,84 @@ class GitHubParser:
             raise ParserError(f"GitHub API error {r.status_code}", 502)
         return r.text if accept and "raw" in accept else r.json()
 
-    async def parse(self, username: str) -> SourceProfile:
+    async def parse(self, username: str, only: frozenset[str] | None = None) -> SourceProfile:
+        """`only` (lowercase repo names) limits the profile to the repos you picked for a deep scan."""
         username = handle_from(username, PROFILE_URL, USERNAME_RE, "GitHub", "https://github.com/octocat")
-        key = username.lower()
+        key = f"{username.lower()}|{','.join(sorted(only))}" if only else username.lower()
         if (hit := self._cache.get(key)) and hit[0] > time.monotonic():
             return hit[1]
-        profile = await self._parse(username)
+        profile = await self._parse(username, only)
         self._cache[key] = (time.monotonic() + CACHE_TTL, profile)
         return profile
 
-    async def _parse(self, username: str) -> SourceProfile:
+    async def list_repos(self, username: str) -> list[dict]:
+        """Your public repos, most recently pushed first (forks included, flagged), for the deep-scan picker."""
+        username = handle_from(username, PROFILE_URL, USERNAME_RE, "GitHub", "https://github.com/octocat")
+        await self._get(f"/users/{username}")  # 404 → "GitHub user not found", rather than an empty list
+        repos = await self._get(f"/users/{username}/repos?per_page=100&sort=pushed&type=owner")
+        return [
+            {
+                "name": r["name"],
+                "description": r.get("description") or "",
+                "language": r.get("language") or "",
+                "stars": r.get("stargazers_count", 0),
+                "fork": bool(r.get("fork")),
+                "pushed_at": r.get("pushed_at") or "",
+                "topics": r.get("topics") or [],
+                "url": r.get("html_url") or "",
+            }
+            for r in repos
+            if not r.get("archived")
+        ]
+
+    async def read_code(self, username: str, names: list[str]) -> tuple[list[dict], list[str]]:
+        """The deep scan: key source and config files from the repos you picked, as `code`/`config` documents
+        (proof, not claims). Returns (documents, warnings). Forks are skipped: they aren't your work."""
+        username = handle_from(username, PROFILE_URL, USERNAME_RE, "GitHub", "https://github.com/octocat")
+        wanted = {name.lower() for name in names}
+        repos = await self._get(f"/users/{username}/repos?per_page=100&sort=pushed&type=owner")
+        picked = [r for r in repos if r["name"].lower() in wanted]
+        warnings: list[str] = []
+        if missing := wanted - {r["name"].lower() for r in picked}:
+            warnings.append(f"Couldn't find {', '.join(sorted(missing))} among {username}'s public GitHub repos.")
+        if forks := [r["name"] for r in picked if r.get("fork")]:
+            warnings.append(f"Skipped {', '.join(forks)} in the deep scan: forks aren't your own work.")
+        picked = [r for r in picked if not r.get("fork")]
+        if len(picked) > SCAN_REPOS:
+            warnings.append(f"The deep scan reads at most {SCAN_REPOS} repos, so it read the first {SCAN_REPOS} you picked.")
+            picked = picked[:SCAN_REPOS]
+        found = await asyncio.gather(*(self._repo_code(r) for r in picked))
+        docs = [doc for repo_docs in found for doc in repo_docs]
+        if picked and not docs:
+            warnings.append("The deep scan found no readable source files in the repos you picked.")
+        return docs, warnings
+
+    async def _repo_code(self, repo: dict) -> list[dict]:
+        full, branch = repo["full_name"], repo.get("default_branch") or "main"
+        try:
+            tree = await self._get(f"/repos/{full}/git/trees/{quote(branch, safe='')}?recursive=1", allow_404=True)
+        except ParserError:
+            return []
+        paths = pick_files(tree.get("tree", []) if isinstance(tree, dict) else [])
+        texts = await asyncio.gather(*(self._raw(full, branch, path) for path, _ in paths))
+        html = repo.get("html_url") or f"https://github.com/{full}"
+        return [
+            {"source": "GitHub", "kind": kind, "url": f"{html}/blob/{quote(branch)}/{quote(path)}",
+             "title": f"{repo['name']}/{path}", "text": text}
+            for (path, kind), text in zip(paths, texts)
+            if text and text.strip()
+        ]
+
+    async def _raw(self, full: str, branch: str, path: str) -> str | None:
+        try:
+            r = await self.client.get(f"{RAW}/{full}/{quote(branch)}/{quote(path)}", timeout=15)
+        except httpx.HTTPError:
+            return None
+        if r.status_code != 200 or len(r.content) > MAX_FILE_BYTES or b"\0" in r.content[:2048]:
+            return None  # missing, too big, or binary
+        return r.text
+
+    async def _parse(self, username: str, only: frozenset[str] | None = None) -> SourceProfile:
         user, repos = await asyncio.gather(
             self._get(f"/users/{username}"),
             self._get(f"/users/{username}/repos?per_page=100&sort=pushed&type=owner"),
@@ -88,6 +184,8 @@ class GitHubParser:
 
         own = [r for r in repos if not r.get("fork") and not r.get("archived")]
         forks = len(repos) - len(own)
+        if only:
+            own = [r for r in own if r["name"].lower() in only]
         # Most significant repos first: weight, then stars.
         own.sort(key=lambda r: (repo_weight(r, now), r.get("stargazers_count", 0)), reverse=True)
         detailed = own[:DETAIL_REPOS]
@@ -176,3 +274,34 @@ class GitHubParser:
             out.warnings.append("No original (non-fork) public repos found")
         out.projects = out.projects[:15]
         return out
+
+
+def pick_files(tree: list[dict]) -> list[tuple[str, str]]:
+    """The files a deep scan reads from one repo's tree: up to CONFIG_FILES config files (manifests, Dockerfiles,
+    CI workflows) and CODE_FILES source files, shallow and conventionally named ones first, tests last."""
+    configs: list[tuple[tuple, str]] = []
+    code: list[tuple[tuple, str]] = []
+    for item in tree:
+        if item.get("type") != "blob":
+            continue
+        path = item.get("path") or ""
+        size = item.get("size") or 0
+        p = PurePosixPath(path)
+        parts = [part.lower() for part in p.parts[:-1]]
+        if any(part in SKIP_DIRS or part.startswith(".") and part != ".github" for part in parts):
+            continue
+        name = p.name.lower()
+        depth = len(parts)
+        workflow = path.startswith(".github/workflows/") and name.endswith((".yml", ".yaml"))
+        if (name in CONFIG_NAMES or workflow) and size <= MAX_FILE_BYTES:
+            configs.append(((depth, name), path))
+            continue
+        if p.suffix.lower() not in CODE_EXTS or ".min." in name or not MIN_FILE_BYTES <= size <= MAX_FILE_BYTES:
+            continue
+        test = any(part in ("test", "tests", "spec", "__tests__") for part in parts) or name.startswith("test_") \
+            or ".test." in name or ".spec." in name or name.endswith("_test" + p.suffix.lower())
+        key = p.stem.lower() in KEY_STEMS
+        code.append(((test, depth, not key, -size), path))
+    configs.sort()
+    code.sort()
+    return [(path, "config") for _, path in configs[:CONFIG_FILES]] + [(path, "code") for _, path in code[:CODE_FILES]]

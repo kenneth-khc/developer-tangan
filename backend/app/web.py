@@ -15,6 +15,8 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from app.auth import LINKS_PER_USER, OptionalSession, usable_links
 from app.jobs.market import NICHE_QUERIES, market_view, refresh_market
 from app.jobs.market import is_stale as market_is_stale
+from app.parsers import ParserError
+from app.parsers.github import SCAN_REPOS
 from app.pipeline.pipeline import STAGE_LABELS, STAGES, AnalysisInput
 from app.pipeline.result import AnalysisCreated, AnalysisStatus, StageStatus
 from app.scrapers.registry import MAX_PROFILES, RETIRED_PLATFORMS
@@ -26,6 +28,7 @@ router = APIRouter(prefix="/api", tags=["frontend"])
 MAX_RESUME_BYTES = 5 * 1024 * 1024
 RESUME_TYPES = (".pdf", ".docx", ".txt", ".md")
 INTERNAL_STATIC = ("resources", "demo_jobs")  # catalogs the pipeline uses; not served
+MAX_PICKED_REPOS = 30  # a sanity limit on the form; the scan itself reads at most SCAN_REPOS of them
 MIN_MANUAL_REFRESH_SECONDS = 3600  # the Explore map's refresh buttons: at most one forced refresh an hour
 
 
@@ -77,6 +80,9 @@ async def analyze(
     resume: UploadFile | None = File(None),
     source: Literal["demo", "live"] | None = Form(None, description="Jobs: live (SerpAPI) or demo (seeded). "
                                                                     "Default: DATA_SOURCE"),
+    repos: str = Form("", description="Deep scan: newline-separated names of your GitHub repos to read, code "
+                                      "included (needs a GitHub profile link). Empty: read your repos' READMEs "
+                                      "and stats only"),
     session: OptionalSession = None,
 ) -> AnalysisCreated:
     """With a valid `Authorization: Bearer <token>`, the profile links are also saved to your account
@@ -89,6 +95,9 @@ async def analyze(
         raise HTTPException(422, f"Add at most {MAX_PROFILES} profile links.")
     if not job.strip():
         raise HTTPException(422, "Add a target job or a short description of the role.")
+    picked = list(dict.fromkeys(name.strip() for name in repos.splitlines() if name.strip()))
+    if len(picked) > MAX_PICKED_REPOS:
+        raise HTTPException(422, f"Pick at most {MAX_PICKED_REPOS} repos to deep-scan.")
 
     resume_payload = None
     if has_resume:
@@ -105,11 +114,22 @@ async def analyze(
     state.db.purge_expired(state.settings.session_ttl_hours)
     analysis_id = uuid.uuid4().hex
     state.db.create_analysis(analysis_id)
-    inp = AnalysisInput(lines, job, location, resume_payload, source or state.settings.default_source)
+    inp = AnalysisInput(lines, job, location, resume_payload, source or state.settings.default_source, picked)
     task = asyncio.create_task(state.pipeline.run(analysis_id, inp))
     state.tasks.add(task)  # keep a reference so the task is not garbage-collected
     task.add_done_callback(state.tasks.discard)
     return AnalysisCreated(id=analysis_id)
+
+
+@router.get("/github/repos")
+async def github_repos(user: str, request: Request) -> dict:
+    """Your public GitHub repos (not archived; forks flagged), most recently pushed first, so you can pick which
+    ones a deep scan reads. `user` is a username or a profile link."""
+    try:
+        repos = await request.app.state.services.github.list_repos(user)
+    except ParserError as exc:
+        raise HTTPException(exc.status if exc.status in (404, 422, 429) else 502, str(exc)) from exc
+    return {"repos": repos, "scan_limit": SCAN_REPOS}
 
 
 @router.get("/analyze/{analysis_id}", response_model=AnalysisStatus)

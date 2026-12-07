@@ -171,3 +171,62 @@ async def test_github_evidence_links_to_the_repo(mock_client):
     assert docker.quote == "Deployed with Docker and Kubernetes."  # the README sentence that mentions it
     bio = next(e for e in p.skills["Go"] if e.location == "GitHub bio")
     assert bio.url.startswith("https://github.com/") and bio.quote == "Go & Rust."
+
+
+# ---------- GitHub deep scan ----------
+
+def test_deep_scan_picks_config_then_key_source_files():
+    from app.parsers.github import pick_files
+    tree = [
+        {"type": "blob", "path": "src/utils/strings.py", "size": 900},
+        {"type": "blob", "path": "src/main.py", "size": 700},
+        {"type": "blob", "path": "tests/test_main.py", "size": 2000},
+        {"type": "blob", "path": "node_modules/react/index.js", "size": 900},
+        {"type": "blob", "path": "dist/app.min.js", "size": 900},
+        {"type": "blob", "path": "src/__init__.py", "size": 10},
+        {"type": "blob", "path": "logo.png", "size": 9000},
+        {"type": "blob", "path": "package.json", "size": 400},
+        {"type": "blob", "path": ".github/workflows/ci.yml", "size": 300},
+        {"type": "blob", "path": ".vscode/settings.json", "size": 300},
+        {"type": "tree", "path": "src"},
+    ]
+    assert pick_files(tree) == [
+        ("package.json", "config"), (".github/workflows/ci.yml", "config"),
+        ("src/main.py", "code"), ("src/utils/strings.py", "code"), ("tests/test_main.py", "code"),
+    ]
+
+
+async def test_deep_scan_reads_picked_repos_code(respx_mock):
+    import httpx
+    from conftest import mock_github, mock_github_code
+    mock_github(respx_mock)
+    mock_github_code(respx_mock)
+    async with httpx.AsyncClient() as client:
+        gh = GitHubParser(client)
+        docs, warnings = await gh.read_code("https://github.com/aisyah-dev", ["ML-Starter", "forked", "ghost"])
+        listed = await gh.list_repos("aisyah-dev")
+    assert [(d["kind"], d["title"]) for d in docs] == [("config", "ml-starter/Dockerfile"),
+                                                        ("code", "ml-starter/app/serve.py")]
+    assert docs[1]["url"] == "https://github.com/aisyah-dev/ml-starter/blob/main/app/serve.py"
+    assert "def predict" in docs[1]["text"]
+    assert any("forked" in w and "forks" in w for w in warnings)
+    assert any("ghost" in w for w in warnings)
+    assert [(r["name"], r["fork"]) for r in listed] == [("ml-starter", False), ("forked", True)]
+
+
+async def test_deep_scan_limits_the_profile_to_picked_repos(respx_mock):
+    import httpx
+    from conftest import mock_github, iso
+    mock_github(respx_mock)
+    api = "https://api.github.com"
+    respx_mock.get(f"{api}/users/aisyah-dev/repos").respond(json=[
+        {"name": "ml-starter", "full_name": "aisyah-dev/ml-starter", "html_url": "https://github.com/aisyah-dev/ml-starter",
+         "description": "pandas", "language": "Python", "stargazers_count": 5, "pushed_at": iso(30), "size": 400},
+        {"name": "web-app", "full_name": "aisyah-dev/web-app", "html_url": "https://github.com/aisyah-dev/web-app",
+         "description": "React", "language": "TypeScript", "stargazers_count": 1, "pushed_at": iso(10), "size": 400},
+    ])
+    respx_mock.get(f"{api}/repos/aisyah-dev/web-app/languages").respond(json={"TypeScript": 100})
+    respx_mock.get(f"{api}/repos/aisyah-dev/web-app/readme").respond(text="# web-app")
+    async with httpx.AsyncClient() as client:
+        part = await GitHubParser(client).parse("aisyah-dev", only=frozenset({"web-app"}))
+    assert [p.name for p in part.projects] == ["web-app"]
